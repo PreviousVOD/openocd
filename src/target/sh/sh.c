@@ -1,0 +1,655 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#include <assert.h>
+#include <stdlib.h>
+#include <time.h>
+
+#include <helper/log.h>
+#include <helper/time_support.h>
+#include <target/target.h>
+#include <target/target_type.h>
+
+#include "sh.h"
+#include "sh_hbc.h"
+#include "sh_mon.h"
+
+/* WARNING: SH architecture is bi-endian (run-time selected by MD pins), need to consider supporting both. For now, only BE supported. */
+
+#define SH_MONITOR_TIMEOUT_MS 1000
+#define SH_UDI_TIMEOUT_MS 1000
+
+struct sh_info *target_to_sh(struct target *target)
+{
+	return (struct sh_info *)target->arch_info;
+}
+
+void sh_memory_store(struct target *target, uint8_t *buffer, uint32_t size,
+		     uint32_t value)
+{
+	switch (size) {
+	case 1:
+		buffer[0] = value;
+		break;
+
+	case 2:
+		h_u16_to_be(buffer, value);
+		break;
+
+	case 4:
+		h_u32_to_be(buffer, value);
+		break;
+
+	default:
+		break;
+	}
+}
+
+void sh_memory_load(struct target *target, const uint8_t *buffer, uint32_t size,
+		    uint32_t *value)
+{
+	switch (size) {
+	case 1:
+		*value = buffer[0] << 24;
+		break;
+
+	case 2:
+		*value = be_to_h_u16(buffer) << 16;
+		break;
+
+	case 4:
+		*value = be_to_h_u32(buffer);
+		break;
+
+	default:
+		break;
+	}
+}
+
+static int sh_poll(struct target *target)
+{
+	return 0;
+}
+
+static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
+{
+	struct sh_info *sh = target_to_sh(target);
+
+	int e;
+	const char *arg;
+	const char *val_str;
+	int val_str_len;
+	jim_wide val_num;
+
+	arg = Jim_GetString(goi->argv[0], NULL);
+	if (!strcmp(arg, "-monitor")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc == 0) {
+			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
+					 "-monitor ?name.bin?");
+			return JIM_ERR;
+		}
+
+		e = jim_getopt_string(goi, &val_str, &val_str_len);
+		if (e != JIM_OK)
+			return e;
+
+		sh->opt.monitor = calloc(1, val_str_len + 1);
+		if (!sh->opt.monitor)
+			return JIM_ERR;
+
+		strncpy(sh->opt.monitor, val_str, val_str_len);
+
+		LOG_TARGET_DEBUG(target, "monitor=%s", sh->opt.monitor);
+		return JIM_OK;
+	}
+
+	if (!strcmp(arg, "-boot")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc == 0) {
+			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
+					 "-boot ?0x0123ABCD?");
+			return JIM_ERR;
+		}
+
+		e = jim_getopt_wide(goi, &val_num);
+		if (e != JIM_OK)
+			return e;
+
+		sh->opt.ase_boot.u = val_num;
+
+		LOG_TARGET_DEBUG(target, "boot=%08" PRIx32, sh->opt.ase_boot.u);
+
+		return JIM_OK;
+	}
+
+	if (!strcmp(arg, "-break")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc == 0) {
+			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
+					 "-break ?0x0123ABCD?");
+			return JIM_ERR;
+		}
+
+		e = jim_getopt_wide(goi, &val_num);
+		if (e != JIM_OK)
+			return e;
+
+		sh->opt.ase_break = val_num;
+
+		LOG_TARGET_DEBUG(target, "break=%08" PRIx32, sh->opt.ase_break);
+
+		return JIM_OK;
+	}
+
+	return JIM_CONTINUE;
+}
+
+static int sh_create_target(struct target *target)
+{
+	int ret;
+
+	LOG_TARGET_DEBUG(target, "sh_create_target()");
+
+	if (!target->tap)
+		return ERROR_FAIL;
+
+	target->arch_info = calloc(1, sizeof(struct sh_info));
+	if (!target->arch_info) {
+		LOG_TARGET_ERROR(target,
+				 "Failed to allocate SH target structure.");
+		return ERROR_FAIL;
+	}
+
+	struct sh_info *sh = target_to_sh(target);
+
+	sh->timeout_ms = SH_MONITOR_TIMEOUT_MS;
+
+	ret = sh_udi_init(&sh->udi, target->tap, SH_UDI_TIMEOUT_MS);
+	if (ret != ERROR_OK)
+		return ret;
+
+	return 0;
+}
+
+static int sh_init_target(struct command_context *cmd_ctx,
+			  struct target *target)
+{
+	LOG_TARGET_DEBUG(target, "sh_init_target()");
+
+	return 0;
+}
+
+static int sh_examine_monitor_pre(struct target *target)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+	const uint32_t fam = sh->opt.ase_boot.family;
+
+	LOG_TARGET_DEBUG(target, "Executing pre-load sequence, family=%" PRIu32,
+			 fam);
+
+	if (fam > 5)
+		return ERROR_FAIL;
+
+	switch (fam) {
+	case 0: { /* Family 0 - 0C - 07 - 06 - */
+		ret = sh_udi_break(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+
+		ret = sh_udi_reset_assert(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+
+		ret = sh_udi_reset_negate(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+
+		break;
+	}
+
+	case 1: { /* Family 1 - 01 - 06 - 07 - */
+		ret = sh_udi_recover(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+
+		ret = sh_udi_reset_negate(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+
+		ret = sh_udi_reset_assert(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+
+		break;
+	}
+
+	case 2:
+	case 3:
+	case 4: { /* Family 2 / 3 / 4 */
+		ret = sh_udi_reset_negate(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+
+		ret = sh_udi_reset_assert(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+
+		break;
+	}
+
+	case 5: /* SH7786 only, not for now. */
+	default:
+		break;
+	}
+
+	return 0;
+}
+
+static uint32_t sh_examine_sect_pack(struct target *target, uint32_t addr,
+				     uint32_t size)
+{
+	struct sh_info *sh = target_to_sh(target);
+	const uint32_t packer = sh->opt.ase_boot.packer;
+
+	switch (packer) {
+	case 0:
+		return addr + size;
+	case 1:
+		return (addr << 16) | ((addr + size - 4) & 0xFFFF);
+	case 2:
+		return ((addr + size - 2) << 16) | (addr & 0xFFFF);
+	case 3:
+	default:
+		return ((addr + size - 4) << 16) | (addr & 0xFFFF);
+	}
+}
+
+static int sh_examine_monitor_load_sect(struct target *target, uint32_t addr,
+					const uint8_t *data, uint32_t size)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
+	ret = sh_udi_ase_load_start(&sh->udi);
+	if (ret != ERROR_OK)
+		return ret;
+
+	uint32_t ctrl = sh_examine_sect_pack(target, addr, size);
+
+	ret = sh_udi_exchange_data_nowait(&sh->udi, ctrl, NULL);
+	if (ret != ERROR_OK)
+		return ret;
+
+	for (uint32_t i = 0; i < size; i += 4) {
+		const uint32_t v = be_to_h_u32(&data[i]);
+
+		ret = sh_udi_exchange_data(&sh->udi, v, NULL);
+		if (ret != ERROR_OK)
+			return ret;
+	}
+
+	ret = sh_udi_ase_load_end(&sh->udi);
+	if (ret != ERROR_OK)
+		return ret;
+
+	LOG_TARGET_DEBUG(target, "loaded size=%" PRIu32 ", ctrl=0x%08" PRIx32,
+			 size, ctrl);
+
+	return 0;
+}
+
+static int sh_examine_monitor_load(struct target *target)
+{
+	int ret = 0;
+	struct sh_info *sh = target_to_sh(target);
+	FILE *fp;
+
+	fp = fopen(sh->opt.monitor, "rb");
+	if (!fp) {
+		ret = errno;
+		LOG_TARGET_ERROR(target, "unable to open monitor binary, %s",
+				 strerror(ret));
+
+		return ERROR_FAIL;
+	}
+
+	fseek(fp, 0, SEEK_END);
+	long monitor_size = ftell(fp);
+	fseek(fp, 0, SEEK_SET);
+
+	LOG_TARGET_DEBUG(target, "monitor size=%ld", monitor_size);
+
+	int sect_id = 0;
+	for (;;) {
+		uint8_t hdr[8];
+		if (fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr)) {
+			ret = ERROR_FAIL;
+			break;
+		}
+
+		const uint32_t sect_addr = be_to_h_u32(hdr);
+		const uint32_t sect_size = be_to_h_u32(&hdr[4]);
+
+		LOG_TARGET_DEBUG(target,
+				 "section %d addr=%08" PRIx32 ", size=%" PRIu32,
+				 sect_id, sect_addr, sect_size);
+
+		/* Sanity check for invalid header */
+		if (sect_size > monitor_size - 8) {
+			ret = ERROR_FAIL;
+			break;
+		}
+
+		uint8_t *buf = calloc(1, sect_size);
+		if (!buf) {
+			ret = ERROR_FAIL;
+			break;
+		}
+
+		if (fread(buf, 1, sect_size, fp) != sect_size) {
+			ret = ERROR_FAIL;
+			free(buf);
+			break;
+		}
+
+		ret = sh_examine_monitor_load_sect(target, sect_addr, buf,
+						   sect_size);
+		if (ret != ERROR_OK) {
+			ret = ERROR_FAIL;
+			free(buf);
+			break;
+		}
+
+		free(buf);
+
+		if (ftell(fp) >= monitor_size)
+			break; /* No more sections */
+
+		sect_id++;
+	}
+
+	fclose(fp);
+
+	return ret;
+}
+
+static int sh_examine_monitor_post(struct target *target)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+	const uint32_t loader = sh->opt.ase_boot.loader;
+
+	if (loader > 4)
+		return ERROR_FAIL;
+
+	if (loader == 1 || loader == 3) {
+		ret = sh_udi_reset_negate(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+	}
+
+	return 0;
+}
+
+static int sh_examine(struct target *target)
+{
+	LOG_TARGET_DEBUG(target, "Starting examine");
+	if (target_was_examined(target)) {
+		LOG_TARGET_DEBUG(target, "Target was already examined.");
+		return ERROR_OK;
+	}
+
+	struct sh_info *sh = target_to_sh(target);
+
+	uint32_t idcode;
+	int ret;
+
+	LOG_TARGET_DEBUG(target, "fam=%" PRIu32 ",ldr=%" PRIu32 ",apk=%" PRIu32,
+			 sh->opt.ase_boot.family, sh->opt.ase_boot.loader,
+			 sh->opt.ase_boot.packer);
+
+	ret = sh_udi_idcode(&sh->udi, &idcode);
+	if (ret != ERROR_OK)
+		return ret;
+
+	LOG_TARGET_DEBUG(target, "udi idcode=0x%08" PRIx32, idcode);
+
+	ret = sh_examine_monitor_pre(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_examine_monitor_load(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_examine_monitor_post(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_mon_break_check(target, NULL);
+	if (ret != ERROR_OK)
+		return ret;
+
+	/* After initial startup check, we are now in monitor's command handler. */
+
+	uint32_t version;
+	ret = sh_mon_get_version(target, &version);
+	if (ret != ERROR_OK)
+		return ret;
+
+	LOG_TARGET_INFO(target, "Monitor version: 0x%08" PRIx32, version);
+
+	target->state = TARGET_HALTED;
+
+	return 0;
+}
+
+static int sh_assert_reset(struct target *target)
+{
+	LOG_TARGET_DEBUG(target, "Assert reset");
+
+	struct sh_info *sh = target_to_sh(target);
+
+	return sh_udi_reset_assert(&sh->udi);
+}
+
+static int sh_negate_reset(struct target *target)
+{
+	LOG_TARGET_DEBUG(target, "Negate reset");
+
+	struct sh_info *sh = target_to_sh(target);
+
+	return sh_udi_reset_negate(&sh->udi);
+}
+
+static int sh_halt_break_sequence(struct target *target)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+	uint32_t ase_break = sh->opt.ase_break;
+
+	switch (ase_break) {
+	case 0: {
+		return sh_udi_break(&sh->udi);
+	}
+
+	case 1: {
+		ret = sh_udi_recover(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+
+		return sh_udi_break(&sh->udi);
+	}
+
+	case 4: {
+		ret = sh_udi_break(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+
+		return sh_udi_reset_negate(&sh->udi);
+	}
+
+	case 2:
+	case 3:
+	case 5:
+	default: {
+		ret = sh_udi_reset_negate(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
+
+		return sh_udi_break(&sh->udi);
+	}
+	}
+
+	return 0;
+}
+
+static int sh_halt(struct target *target)
+{
+	int ret;
+
+	LOG_TARGET_DEBUG(target, "halt requested");
+
+	if (target->state == TARGET_HALTED)
+		return 0;
+
+	ret = sh_halt_break_sequence(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	return sh_mon_break_check(target, NULL);
+}
+
+static int sh_resume(struct target *target, bool current, target_addr_t address,
+		     bool handle_breakpoints, bool debug_execution)
+{
+	/* TODO: Implement this properly */
+	return sh_mon_go(target);
+}
+
+static int sh_write_memory(struct target *target, target_addr_t address,
+			   uint32_t size, uint32_t count, const uint8_t *buffer)
+{
+	int ret;
+
+	LOG_TARGET_DEBUG(target,
+			 "memory write addr=0x%08" TARGET_PRIxADDR
+			 ", count=%" PRIu32,
+			 address, count);
+
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+
+	if (address > UINT32_MAX)
+		return ERROR_COMMAND_ARGUMENT_INVALID;
+
+	if (count == 1) {
+		uint32_t val;
+		sh_memory_load(target, buffer, size, &val);
+
+		ret = sh_mon_write_memory(target, address, size, val);
+		if (ret != ERROR_OK)
+			return ret;
+	} else {
+		ret = sh_mon_write_block(target, address, size, buffer, count);
+		if (ret != ERROR_OK)
+			return ret;
+	}
+
+	return 0;
+}
+
+static int sh_read_memory(struct target *target, target_addr_t address,
+			  uint32_t size, uint32_t count, uint8_t *buffer)
+{
+	int ret;
+
+	LOG_TARGET_DEBUG(target,
+			 "memory read addr=0x%08" TARGET_PRIxADDR
+			 ", count=%" PRIu32,
+			 address, count);
+
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+
+	if (address > UINT32_MAX)
+		return ERROR_COMMAND_ARGUMENT_INVALID;
+
+	if (count == 1) {
+		uint32_t val;
+		ret = sh_mon_read_memory(target, address, size, &val);
+		if (ret != ERROR_OK)
+			return ret;
+
+		sh_memory_store(target, buffer, size, val);
+	} else {
+		ret = sh_mon_read_block(target, address, size, buffer, count);
+		if (ret != ERROR_OK)
+			return ret;
+	}
+
+	return 0;
+}
+
+static int sh_add_breakpoint(struct target *target,
+			     struct breakpoint *breakpoint)
+{
+	return 0;
+}
+
+static int sh_add_watchpoint(struct target *target,
+			     struct watchpoint *watchpoint)
+{
+	return 0;
+}
+
+static int sh_remove_breakpoint(struct target *target,
+				struct breakpoint *breakpoint)
+{
+	return 0;
+}
+
+static int sh_remove_watchpoint(struct target *target,
+				struct watchpoint *watchpoint)
+{
+	return 0;
+}
+
+struct target_type sh_target = {
+	.name = "sh",
+
+	.target_create = sh_create_target,
+	.target_jim_configure = sh_jim_configure,
+	.init_target = sh_init_target,
+
+	.examine = sh_examine,
+
+	.poll = sh_poll,
+	.assert_reset = sh_assert_reset,
+	.deassert_reset = sh_negate_reset,
+
+	.halt = sh_halt,
+	.resume = sh_resume,
+
+	.write_memory = sh_write_memory,
+	.read_memory = sh_read_memory,
+
+	.add_breakpoint = sh_add_breakpoint,
+	.add_watchpoint = sh_add_watchpoint,
+	.remove_breakpoint = sh_remove_breakpoint,
+	.remove_watchpoint = sh_remove_watchpoint,
+};
