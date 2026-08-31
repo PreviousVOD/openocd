@@ -43,13 +43,17 @@ static inline uint8_t sh_mon_size_to_param(struct target *target, uint32_t size)
 	}
 }
 
-int sh_mon_break_check(struct target *target, uint8_t *reason)
+int sh_mon_break_check(struct target *target, uint8_t *reason,
+		       uint32_t timeout_ms)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
 
 	int64_t time_start = timeval_ms();
 	uint32_t marker;
+	bool got_break = false;
+
+	/* Check only once if timeout_ms = 0 */
 
 	do {
 		ret = sh_udi_exchange_data_nowait(&sh->udi, 0x00000000,
@@ -57,9 +61,16 @@ int sh_mon_break_check(struct target *target, uint8_t *reason)
 		if (ret != ERROR_OK)
 			return ret;
 
-		if (timeval_ms() - time_start > sh->timeout_ms)
-			return ERROR_TARGET_TIMEOUT;
-	} while ((marker & SH_MON_MAGIC_BREAK_MSK) != SH_MON_MAGIC_BREAK_VAL);
+		if ((marker & SH_MON_MAGIC_BREAK_MSK) ==
+		    SH_MON_MAGIC_BREAK_VAL) {
+			got_break = true;
+			break;
+		}
+
+	} while (timeval_ms() < (time_start + timeout_ms));
+
+	if (!got_break)
+		return ERROR_TARGET_TIMEOUT;
 
 	LOG_TARGET_DEBUG(target, "monitor break reached, marker=%" PRIx32,
 			 marker);
@@ -211,7 +222,6 @@ int sh_mon_write_core_reg(struct target *target, uint32_t index, uint32_t value)
 
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
-	uint32_t value_cmp;
 
 	ret = sh_udi_exchange_data(
 		&sh->udi, SH_MON_CMD_ENCODE(WRITE_CORE_REG, index), NULL);
@@ -221,13 +231,6 @@ int sh_mon_write_core_reg(struct target *target, uint32_t index, uint32_t value)
 	ret = sh_udi_exchange_data(&sh->udi, value, NULL);
 	if (ret != ERROR_OK)
 		return ret;
-
-	ret = sh_udi_exchange_data(&sh->udi, 0, &value_cmp);
-	if (ret != ERROR_OK)
-		return ret;
-
-	if (value != value_cmp)
-		return ERROR_FAIL;
 
 	return 0;
 }

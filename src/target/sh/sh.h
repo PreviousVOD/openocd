@@ -8,6 +8,27 @@
 
 #define SH_OPT_FAMILY_MAX 4
 
+/* From GDB register types */
+enum sh_reg_model {
+	SH_REG_MODEL_SH,
+	SH_REG_MODEL_SH3,
+	SH_REG_MODEL_SH3E,
+	SH_REG_MODEL_SH2E,
+	SH_REG_MODEL_SH2A,
+	SH_REG_MODEL_SH2A_NOFPU,
+	SH_REG_MODEL_SH_DSP,
+	SH_REG_MODEL_SH3_DSP,
+	SH_REG_MODEL_SH4,
+	SH_REG_MODEL_SH4_NOFPU,
+	SH_REG_MODEL_SH4AL_DSP,
+	SH_REG_MODEL_INVALID,
+};
+
+struct sh_reg {
+	struct target *target;
+	const struct sh_reg_info *reg;
+};
+
 struct sh_opt {
 	char *monitor;
 	union {
@@ -19,13 +40,7 @@ struct sh_opt {
 		};
 	} ase_boot;
 	uint32_t ase_break;
-	struct {
-		bool gs;
-		bool sh2a;
-		bool fs;
-		bool fg;
-		/* TODO: Add more architectures */
-	} reg_list;
+	enum sh_reg_model reg_model;
 };
 
 struct sh_info {
@@ -33,6 +48,10 @@ struct sh_info {
 	struct sh_udi udi;
 
 	uint32_t timeout_ms;
+
+	struct reg_cache *reg_cache;
+	struct sh_reg *reg_arch;
+	uint32_t reg_arch_len;
 };
 
 struct sh_info *target_to_sh(struct target *target);

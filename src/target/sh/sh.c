@@ -10,12 +10,14 @@
 
 #include <helper/log.h>
 #include <helper/time_support.h>
+#include <target/register.h>
 #include <target/target.h>
 #include <target/target_type.h>
 
 #include "sh.h"
 #include "sh_hbc.h"
 #include "sh_mon.h"
+#include "sh_reg.h"
 
 /* WARNING: SH architecture is bi-endian (run-time selected by MD pins), need to consider supporting both. For now, only BE supported. */
 
@@ -71,7 +73,56 @@ void sh_memory_load(struct target *target, const uint8_t *buffer, uint32_t size,
 
 static int sh_poll(struct target *target)
 {
+	int ret;
+
+	if (!target_was_examined(target))
+		return ERROR_OK;
+
+	if (target->state == TARGET_HALTED)
+		return ERROR_OK;
+
+	ret = sh_mon_break_check(target, NULL, 0);
+
+	/* Continue if target is not halted (no breakpoint/watchpoint hit) */
+	if (ret == ERROR_TARGET_TIMEOUT)
+		return 0;
+
+	if (ret != ERROR_OK)
+		return ret;
+
+	/* Got break */
+
 	return 0;
+}
+
+static const char *sh_reg_model_list[] = {
+	[SH_REG_MODEL_SH] = "sh",
+	[SH_REG_MODEL_SH3] = "sh3",
+	[SH_REG_MODEL_SH3E] = "sh3e",
+	[SH_REG_MODEL_SH2E] = "sh2e",
+	[SH_REG_MODEL_SH2A] = "sh2a",
+	[SH_REG_MODEL_SH2A_NOFPU] = "sh2a-nofpu",
+	[SH_REG_MODEL_SH_DSP] = "sh-dsp",
+	[SH_REG_MODEL_SH3_DSP] = "sh3-dsp",
+	[SH_REG_MODEL_SH4] = "sh4",
+	[SH_REG_MODEL_SH4_NOFPU] = "sh4-nofpu",
+	[SH_REG_MODEL_SH4AL_DSP] = "sh4al-dsp",
+};
+
+static int sh_set_reg_model(struct target *target, const char *reg_model)
+{
+	struct sh_info *sh = target_to_sh(target);
+
+	for (size_t i = 0; i < ARRAY_SIZE(sh_reg_model_list); i++) {
+		const char *rm = sh_reg_model_list[i];
+		if (strcmp(reg_model, rm) == 0) {
+			sh->opt.reg_model = i;
+
+			return 0;
+		}
+	}
+
+	return ERROR_FAIL;
 }
 
 static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
@@ -107,6 +158,31 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 		strncpy(sh->opt.monitor, val_str, val_str_len);
 
 		LOG_TARGET_DEBUG(target, "monitor=%s", sh->opt.monitor);
+		return JIM_OK;
+	}
+
+	if (!strcmp(arg, "-reg")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc == 0) {
+			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
+					 "-reg ?sh/sh2/sh2a/sh2e...?");
+
+			return JIM_ERR;
+		}
+
+		e = jim_getopt_string(goi, &val_str, &val_str_len);
+		if (e != JIM_OK)
+			return e;
+
+		e = sh_set_reg_model(target, val_str);
+		if (e != ERROR_OK)
+			return JIM_ERR;
+
+		LOG_TARGET_DEBUG(target, "reg model=%d", sh->opt.reg_model);
+
 		return JIM_OK;
 	}
 
@@ -189,7 +265,7 @@ static int sh_init_target(struct command_context *cmd_ctx,
 {
 	LOG_TARGET_DEBUG(target, "sh_init_target()");
 
-	return 0;
+	return sh_reg_setup_cache(target);
 }
 
 static int sh_examine_monitor_pre(struct target *target)
@@ -440,7 +516,7 @@ static int sh_examine(struct target *target)
 	if (ret != ERROR_OK)
 		return ret;
 
-	ret = sh_mon_break_check(target, NULL);
+	ret = sh_mon_break_check(target, NULL, sh->timeout_ms);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -521,6 +597,7 @@ static int sh_halt_break_sequence(struct target *target)
 static int sh_halt(struct target *target)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
 
 	LOG_TARGET_DEBUG(target, "halt requested");
 
@@ -531,7 +608,7 @@ static int sh_halt(struct target *target)
 	if (ret != ERROR_OK)
 		return ret;
 
-	return sh_mon_break_check(target, NULL);
+	return sh_mon_break_check(target, NULL, sh->timeout_ms);
 }
 
 static int sh_resume(struct target *target, bool current, target_addr_t address,
@@ -629,6 +706,30 @@ static int sh_remove_watchpoint(struct target *target,
 	return 0;
 }
 
+static const char *sh_get_gdb_arch(const struct target *target)
+{
+	return "sh";
+}
+
+static int sh_get_gdb_reg_list(struct target *target, struct reg ***reg_list,
+			       int *reg_list_size,
+			       enum target_register_class reg_class)
+{
+	struct sh_info *sh = target_to_sh(target);
+
+	*reg_list_size = sh->reg_arch_len;
+	*reg_list = malloc((*reg_list_size) * sizeof(struct reg *));
+	if (!reg_list)
+		return ERROR_FAIL;
+
+	for (uint32_t i = 0; i < sh->reg_arch_len; i++)
+			(*reg_list)[i] = &sh->reg_cache->reg_list[i];
+
+	/* TODO: distinguish different register classes. */
+
+	return 0;
+}
+
 struct target_type sh_target = {
 	.name = "sh",
 
@@ -652,4 +753,7 @@ struct target_type sh_target = {
 	.add_watchpoint = sh_add_watchpoint,
 	.remove_breakpoint = sh_remove_breakpoint,
 	.remove_watchpoint = sh_remove_watchpoint,
+
+	.get_gdb_arch = sh_get_gdb_arch,
+	.get_gdb_reg_list = sh_get_gdb_reg_list,
 };
