@@ -108,6 +108,7 @@ static struct target_type *target_types[] = {
 	&quark_d20xx_target,
 	&quark_x10xx_target,
 	&riscv_target,
+	&sh_target,
 	&stm8_target,
 	&testee_target,
 	&xscale_target,
