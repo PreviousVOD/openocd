@@ -18,6 +18,9 @@ int sh_mon_write_core_reg(struct target *target, uint32_t index,
 			  uint32_t value);
 int sh_mon_read_core_reg(struct target *target, uint32_t index,
 			 uint32_t *value);
+int sh_mon_exec_insn(struct target *target, uint16_t opcode, uint32_t out,
+		     uint32_t *in);
+int sh_mon_exec_seq(struct target *target, uint16_t *opcodes, uint32_t count);
 int sh_mon_go(struct target *target);
 
 #endif
