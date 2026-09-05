@@ -21,10 +21,14 @@
 #define SH_MON_CMD_READ_MEMORY_BLOCK 4U
 #define SH_MON_CMD_WRITE_CORE_REG 5U
 #define SH_MON_CMD_READ_CORE_REG 6U
+#define SH_MON_CMD_EXEC_INSN 7U
+#define SH_MON_CMD_EXEC_SEQ 8U
 #define SH_MON_CMD_GO 9U
 
 #define SH_MON_CMD_ENCODE(cmd, param) \
 	((uint32_t)((param << 24U) | (SH_MON_CMD_##cmd << 16U)))
+
+#define SH_MON_MAX_REG_COUNT 24
 
 static inline uint8_t sh_mon_size_to_param(struct target *target, uint32_t size)
 {
@@ -215,13 +219,16 @@ int sh_mon_write_core_reg(struct target *target, uint32_t index, uint32_t value)
 	/* Note:
 	 * these commands are limited to registers which is
 	 * stacked on memory context of the monitor itself ('baseline / GS').
-	 * 
+	 *
 	 * The monitor modifies the stack and effectively
 	 * modifies the core registers when returning from monitor.
 	 */
 
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
+
+	if (index >= SH_MON_MAX_REG_COUNT)
+		return ERROR_COMMAND_ARGUMENT_INVALID;
 
 	ret = sh_udi_exchange_data(
 		&sh->udi, SH_MON_CMD_ENCODE(WRITE_CORE_REG, index), NULL);
@@ -242,12 +249,46 @@ int sh_mon_read_core_reg(struct target *target, uint32_t index, uint32_t *value)
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
 
+	if (index >= SH_MON_MAX_REG_COUNT)
+		return ERROR_COMMAND_ARGUMENT_INVALID;
+
 	ret = sh_udi_exchange_data(
 		&sh->udi, SH_MON_CMD_ENCODE(READ_CORE_REG, index), NULL);
 	if (ret != ERROR_OK)
 		return ret;
 
 	return sh_udi_exchange_data(&sh->udi, 0, value);
+}
+
+int sh_mon_exec_insn(struct target *target, uint16_t opcode, uint32_t out,
+		     uint32_t *in)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
+	ret = sh_udi_exchange_data(&sh->udi, SH_MON_CMD_ENCODE(EXEC_INSN, 0),
+				   NULL);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_udi_exchange_data(&sh->udi, opcode << 16, NULL);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_udi_exchange_data(&sh->udi, out, NULL);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_udi_exchange_data(&sh->udi, 0, in);
+	if (ret != ERROR_OK)
+		return ret;
+
+	return 0;
+}
+
+int sh_mon_exec_seq(struct target *target, uint16_t *opcodes, uint32_t count)
+{
+	return 0;
 }
 
 int sh_mon_go(struct target *target)
