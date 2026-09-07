@@ -1,11 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include <helper/log.h>
-#include <target/register.h>
-#include <helper/time_support.h>
-#include <helper/list.h>
-#include <target/target.h>
-#include <target/target_type.h>
 
 #include "sh.h"
 #include "sh_mon.h"
@@ -17,23 +12,26 @@
 
 #define SH_REG_GROUP_ENTRY(x) { .regs = x, .len = ARRAY_SIZE(x) }
 #define SH_REG_MODEL_ENTRY(x) { .groups = x, .len = ARRAY_SIZE(x) }
-#define SH_REG_DIRECT_ENTRY(n, gdb, mon)            \
+#define SH_REG_DIRECT_ENTRY(n, t, gdb, mon)         \
 	{                                           \
 		.name = n,                          \
+		.type = t,                          \
 		.index_gdb = gdb,                   \
 		.acc_type = SH_REG_ACC_TYPE_DIRECT, \
 		.acc.index_direct = mon,            \
 	}
-#define SH_REG_INDIRECT_ENTRY(n, gdb, inf)            \
+#define SH_REG_INDIRECT_ENTRY(n, t, gdb, inf)         \
 	{                                             \
 		.name = n,                            \
+		.type = t,                            \
 		.index_gdb = gdb,                     \
 		.acc_type = SH_REG_ACC_TYPE_INDIRECT, \
 		.acc.indirect = inf,                  \
 	}
-#define SH_REG_BANKED_ENTRY(n, gdb, idx)            \
+#define SH_REG_BANKED_ENTRY(n, t, gdb, idx)         \
 	{                                           \
 		.name = n,                          \
+		.type = t,                          \
 		.index_gdb = gdb,                   \
 		.acc_type = SH_REG_ACC_TYPE_BANKED, \
 		.acc.index_banked = idx,            \
@@ -56,6 +54,7 @@ struct sh_reg_acc_indirect_info {
 /* TODO: Mark float registers here. */
 struct sh_reg_info {
 	const char *name;
+	enum reg_type type;
 	int index_gdb;
 	enum sh_reg_acc_type acc_type;
 	union {
@@ -104,51 +103,51 @@ enum {
 };
 
 static const struct sh_reg_info sh_regs_gs[] = {
-	SH_REG_DIRECT_ENTRY("r0", 0, SH_MON_REG_IDX_R0),
-	SH_REG_DIRECT_ENTRY("r1", 1, SH_MON_REG_IDX_R1),
-	SH_REG_DIRECT_ENTRY("r2", 2, SH_MON_REG_IDX_R2),
-	SH_REG_DIRECT_ENTRY("r3", 3, SH_MON_REG_IDX_R3),
-	SH_REG_DIRECT_ENTRY("r4", 4, SH_MON_REG_IDX_R4),
-	SH_REG_DIRECT_ENTRY("r5", 5, SH_MON_REG_IDX_R5),
-	SH_REG_DIRECT_ENTRY("r6", 6, SH_MON_REG_IDX_R6),
-	SH_REG_DIRECT_ENTRY("r7", 7, SH_MON_REG_IDX_R7),
+	SH_REG_DIRECT_ENTRY("r0", REG_TYPE_UINT32, 0, SH_MON_REG_IDX_R0),
+	SH_REG_DIRECT_ENTRY("r1", REG_TYPE_UINT32, 1, SH_MON_REG_IDX_R1),
+	SH_REG_DIRECT_ENTRY("r2", REG_TYPE_UINT32, 2, SH_MON_REG_IDX_R2),
+	SH_REG_DIRECT_ENTRY("r3", REG_TYPE_UINT32, 3, SH_MON_REG_IDX_R3),
+	SH_REG_DIRECT_ENTRY("r4", REG_TYPE_UINT32, 4, SH_MON_REG_IDX_R4),
+	SH_REG_DIRECT_ENTRY("r5", REG_TYPE_UINT32, 5, SH_MON_REG_IDX_R5),
+	SH_REG_DIRECT_ENTRY("r6", REG_TYPE_UINT32, 6, SH_MON_REG_IDX_R6),
+	SH_REG_DIRECT_ENTRY("r7", REG_TYPE_UINT32, 7, SH_MON_REG_IDX_R7),
 };
 
 static const struct sh_reg_info sh_regs_sh2[] = {
-	SH_REG_DIRECT_ENTRY("r8", 8, SH_MON_REG_IDX_R8),
-	SH_REG_DIRECT_ENTRY("r9", 9, SH_MON_REG_IDX_R9),
-	SH_REG_DIRECT_ENTRY("r10", 10, SH_MON_REG_IDX_R10),
-	SH_REG_DIRECT_ENTRY("r11", 11, SH_MON_REG_IDX_R11),
-	SH_REG_DIRECT_ENTRY("r12", 12, SH_MON_REG_IDX_R12),
-	SH_REG_DIRECT_ENTRY("r13", 13, SH_MON_REG_IDX_R13),
-	SH_REG_DIRECT_ENTRY("r14", 14, SH_MON_REG_IDX_R14),
-	SH_REG_DIRECT_ENTRY("r15", 15, SH_MON_REG_IDX_R15),
-	SH_REG_DIRECT_ENTRY("pc", 16, SH_MON_REG_IDX_PC),
-	SH_REG_DIRECT_ENTRY("sr", 22, SH_MON_REG_IDX_SR),
-	SH_REG_DIRECT_ENTRY("gbr", 18, SH_MON_REG_IDX_GBR),
-	SH_REG_DIRECT_ENTRY("vbr", 19, SH_MON_REG_IDX_VBR),
-	SH_REG_DIRECT_ENTRY("mach", 20, SH_MON_REG_IDX_MACH),
-	SH_REG_DIRECT_ENTRY("macl", 21, SH_MON_REG_IDX_MACL),
-	SH_REG_DIRECT_ENTRY("pr", 17, SH_MON_REG_IDX_PR),
+	SH_REG_DIRECT_ENTRY("r8", REG_TYPE_UINT32, 8, SH_MON_REG_IDX_R8),
+	SH_REG_DIRECT_ENTRY("r9", REG_TYPE_UINT32, 9, SH_MON_REG_IDX_R9),
+	SH_REG_DIRECT_ENTRY("r10", REG_TYPE_UINT32, 10, SH_MON_REG_IDX_R10),
+	SH_REG_DIRECT_ENTRY("r11", REG_TYPE_UINT32, 11, SH_MON_REG_IDX_R11),
+	SH_REG_DIRECT_ENTRY("r12", REG_TYPE_UINT32, 12, SH_MON_REG_IDX_R12),
+	SH_REG_DIRECT_ENTRY("r13", REG_TYPE_UINT32, 13, SH_MON_REG_IDX_R13),
+	SH_REG_DIRECT_ENTRY("r14", REG_TYPE_UINT32, 14, SH_MON_REG_IDX_R14),
+	SH_REG_DIRECT_ENTRY("r15", REG_TYPE_UINT32, 15, SH_MON_REG_IDX_R15),
+	SH_REG_DIRECT_ENTRY("pc", REG_TYPE_UINT32, 16, SH_MON_REG_IDX_PC),
+	SH_REG_DIRECT_ENTRY("sr", REG_TYPE_UINT32, 22, SH_MON_REG_IDX_SR),
+	SH_REG_DIRECT_ENTRY("gbr", REG_TYPE_UINT32, 18, SH_MON_REG_IDX_GBR),
+	SH_REG_DIRECT_ENTRY("vbr", REG_TYPE_UINT32, 19, SH_MON_REG_IDX_VBR),
+	SH_REG_DIRECT_ENTRY("mach", REG_TYPE_UINT32, 20, SH_MON_REG_IDX_MACH),
+	SH_REG_DIRECT_ENTRY("macl", REG_TYPE_UINT32, 21, SH_MON_REG_IDX_MACL),
+	SH_REG_DIRECT_ENTRY("pr", REG_TYPE_UINT32, 17, SH_MON_REG_IDX_PR),
 };
 
 static const struct sh_reg_info sh_regs_sh2a[] = {
-	SH_REG_DIRECT_ENTRY("r8", 8, SH_MON_REG_IDX_R8),
-	SH_REG_DIRECT_ENTRY("r9", 9, SH_MON_REG_IDX_R9),
-	SH_REG_DIRECT_ENTRY("r10", 10, SH_MON_REG_IDX_R10),
-	SH_REG_DIRECT_ENTRY("r11", 11, SH_MON_REG_IDX_R11),
-	SH_REG_DIRECT_ENTRY("r12", 12, SH_MON_REG_IDX_R12),
-	SH_REG_DIRECT_ENTRY("r13", 13, SH_MON_REG_IDX_R13),
-	SH_REG_DIRECT_ENTRY("r14", 14, SH_MON_REG_IDX_R14),
-	SH_REG_DIRECT_ENTRY("r15", 15, SH_MON_REG_IDX_R15),
-	SH_REG_DIRECT_ENTRY("pc", 16, SH_MON_REG_IDX_PC),
-	SH_REG_DIRECT_ENTRY("sr", 22, SH_MON_REG_IDX_SR),
-	SH_REG_DIRECT_ENTRY("gbr", 18, SH_MON_REG_IDX_GBR),
-	SH_REG_DIRECT_ENTRY("vbr", 19, SH_MON_REG_IDX_VBR),
-	SH_REG_DIRECT_ENTRY("mach", 20, SH_MON_REG_IDX_MACH),
-	SH_REG_DIRECT_ENTRY("macl", 21, SH_MON_REG_IDX_MACL),
-	SH_REG_DIRECT_ENTRY("pr", 17, SH_MON_REG_IDX_PR),
-	SH_REG_DIRECT_ENTRY("tbr", 66, SH_MON_REG_IDX_TBR),
+	SH_REG_DIRECT_ENTRY("r8", REG_TYPE_UINT32, 8, SH_MON_REG_IDX_R8),
+	SH_REG_DIRECT_ENTRY("r9", REG_TYPE_UINT32, 9, SH_MON_REG_IDX_R9),
+	SH_REG_DIRECT_ENTRY("r10", REG_TYPE_UINT32, 10, SH_MON_REG_IDX_R10),
+	SH_REG_DIRECT_ENTRY("r11", REG_TYPE_UINT32, 11, SH_MON_REG_IDX_R11),
+	SH_REG_DIRECT_ENTRY("r12", REG_TYPE_UINT32, 12, SH_MON_REG_IDX_R12),
+	SH_REG_DIRECT_ENTRY("r13", REG_TYPE_UINT32, 13, SH_MON_REG_IDX_R13),
+	SH_REG_DIRECT_ENTRY("r14", REG_TYPE_UINT32, 14, SH_MON_REG_IDX_R14),
+	SH_REG_DIRECT_ENTRY("r15", REG_TYPE_UINT32, 15, SH_MON_REG_IDX_R15),
+	SH_REG_DIRECT_ENTRY("pc", REG_TYPE_UINT32, 16, SH_MON_REG_IDX_PC),
+	SH_REG_DIRECT_ENTRY("sr", REG_TYPE_UINT32, 22, SH_MON_REG_IDX_SR),
+	SH_REG_DIRECT_ENTRY("gbr", REG_TYPE_UINT32, 18, SH_MON_REG_IDX_GBR),
+	SH_REG_DIRECT_ENTRY("vbr", REG_TYPE_UINT32, 19, SH_MON_REG_IDX_VBR),
+	SH_REG_DIRECT_ENTRY("mach", REG_TYPE_UINT32, 20, SH_MON_REG_IDX_MACH),
+	SH_REG_DIRECT_ENTRY("macl", REG_TYPE_UINT32, 21, SH_MON_REG_IDX_MACL),
+	SH_REG_DIRECT_ENTRY("pr", REG_TYPE_UINT32, 17, SH_MON_REG_IDX_PR),
+	SH_REG_DIRECT_ENTRY("tbr", REG_TYPE_UINT32, 66, SH_MON_REG_IDX_TBR),
 };
 
 static const struct sh_reg_acc_indirect_info sh_regs_acc_fpul = {
@@ -166,11 +165,11 @@ static const struct sh_reg_acc_indirect_info sh_regs_acc_fpscr = {
 };
 
 static const struct sh_reg_info sh_regs_fs[] = {
-	SH_REG_INDIRECT_ENTRY("fpul", 23, &sh_regs_acc_fpul),
-	SH_REG_INDIRECT_ENTRY("fpscr", 24, &sh_regs_acc_fpscr),
+	SH_REG_INDIRECT_ENTRY("fpul", REG_TYPE_UINT32, 23, &sh_regs_acc_fpul),
+	SH_REG_INDIRECT_ENTRY("fpscr", REG_TYPE_UINT32, 24, &sh_regs_acc_fpscr),
 };
 
-static const struct sh_reg_acc_indirect_info sh_regs_acc_fr[] = {
+static const struct sh_reg_acc_indirect_info sh_regs_acc_fg[] = {
 	/*                  fmov.s frN, @r4                    fmov.s @r4, frN */
 	{ .rd_len = 1, .rd_seq = { 0xF40A }, .wr_len = 1, .wr_seq = { 0xF048 } },
 	{ .rd_len = 1, .rd_seq = { 0xF41A }, .wr_len = 1, .wr_seq = { 0xF148 } },
@@ -191,22 +190,38 @@ static const struct sh_reg_acc_indirect_info sh_regs_acc_fr[] = {
 };
 
 static const struct sh_reg_info sh_regs_fg[] = {
-	SH_REG_INDIRECT_ENTRY("fr0", 25, &sh_regs_acc_fr[0]),
-	SH_REG_INDIRECT_ENTRY("fr1", 26, &sh_regs_acc_fr[1]),
-	SH_REG_INDIRECT_ENTRY("fr2", 27, &sh_regs_acc_fr[2]),
-	SH_REG_INDIRECT_ENTRY("fr3", 28, &sh_regs_acc_fr[3]),
-	SH_REG_INDIRECT_ENTRY("fr4", 29, &sh_regs_acc_fr[4]),
-	SH_REG_INDIRECT_ENTRY("fr5", 30, &sh_regs_acc_fr[5]),
-	SH_REG_INDIRECT_ENTRY("fr6", 31, &sh_regs_acc_fr[6]),
-	SH_REG_INDIRECT_ENTRY("fr7", 32, &sh_regs_acc_fr[7]),
-	SH_REG_INDIRECT_ENTRY("fr8", 33, &sh_regs_acc_fr[8]),
-	SH_REG_INDIRECT_ENTRY("fr9", 34, &sh_regs_acc_fr[9]),
-	SH_REG_INDIRECT_ENTRY("fr10", 35, &sh_regs_acc_fr[10]),
-	SH_REG_INDIRECT_ENTRY("fr11", 36, &sh_regs_acc_fr[11]),
-	SH_REG_INDIRECT_ENTRY("fr12", 37, &sh_regs_acc_fr[12]),
-	SH_REG_INDIRECT_ENTRY("fr13", 38, &sh_regs_acc_fr[13]),
-	SH_REG_INDIRECT_ENTRY("fr14", 39, &sh_regs_acc_fr[14]),
-	SH_REG_INDIRECT_ENTRY("fr15", 40, &sh_regs_acc_fr[15]),
+	SH_REG_INDIRECT_ENTRY("fr0", REG_TYPE_IEEE_SINGLE, 25,
+			      &sh_regs_acc_fg[0]),
+	SH_REG_INDIRECT_ENTRY("fr1", REG_TYPE_IEEE_SINGLE, 26,
+			      &sh_regs_acc_fg[1]),
+	SH_REG_INDIRECT_ENTRY("fr2", REG_TYPE_IEEE_SINGLE, 27,
+			      &sh_regs_acc_fg[2]),
+	SH_REG_INDIRECT_ENTRY("fr3", REG_TYPE_IEEE_SINGLE, 28,
+			      &sh_regs_acc_fg[3]),
+	SH_REG_INDIRECT_ENTRY("fr4", REG_TYPE_IEEE_SINGLE, 29,
+			      &sh_regs_acc_fg[4]),
+	SH_REG_INDIRECT_ENTRY("fr5", REG_TYPE_IEEE_SINGLE, 30,
+			      &sh_regs_acc_fg[5]),
+	SH_REG_INDIRECT_ENTRY("fr6", REG_TYPE_IEEE_SINGLE, 31,
+			      &sh_regs_acc_fg[6]),
+	SH_REG_INDIRECT_ENTRY("fr7", REG_TYPE_IEEE_SINGLE, 32,
+			      &sh_regs_acc_fg[7]),
+	SH_REG_INDIRECT_ENTRY("fr8", REG_TYPE_IEEE_SINGLE, 33,
+			      &sh_regs_acc_fg[8]),
+	SH_REG_INDIRECT_ENTRY("fr9", REG_TYPE_IEEE_SINGLE, 34,
+			      &sh_regs_acc_fg[9]),
+	SH_REG_INDIRECT_ENTRY("fr10", REG_TYPE_IEEE_SINGLE, 35,
+			      &sh_regs_acc_fg[10]),
+	SH_REG_INDIRECT_ENTRY("fr11", REG_TYPE_IEEE_SINGLE, 36,
+			      &sh_regs_acc_fg[11]),
+	SH_REG_INDIRECT_ENTRY("fr12", REG_TYPE_IEEE_SINGLE, 37,
+			      &sh_regs_acc_fg[12]),
+	SH_REG_INDIRECT_ENTRY("fr13", REG_TYPE_IEEE_SINGLE, 38,
+			      &sh_regs_acc_fg[13]),
+	SH_REG_INDIRECT_ENTRY("fr14", REG_TYPE_IEEE_SINGLE, 39,
+			      &sh_regs_acc_fg[14]),
+	SH_REG_INDIRECT_ENTRY("fr15", REG_TYPE_IEEE_SINGLE, 40,
+			      &sh_regs_acc_fg[15]),
 };
 
 static const struct sh_reg_group_info sh_reg_group_sh[] = {
@@ -245,6 +260,23 @@ static int sh_reg_get_count(struct target *target, uint32_t *count)
 	*count = c;
 
 	return ERROR_OK;
+}
+
+static int sh_reg_type_to_size(struct target *target, enum reg_type type)
+{
+	switch (type) {
+	case REG_TYPE_IEEE_DOUBLE:
+		return 64;
+
+	case REG_TYPE_IEEE_SINGLE:
+		return 32;
+
+	case REG_TYPE_UINT32:
+		return 32;
+
+	default:
+		return -1;
+	}
 }
 
 static const struct sh_reg_info *sh_reg_get_info(struct target *target,
@@ -452,12 +484,14 @@ int sh_reg_setup_cache(struct target *target)
 	for (unsigned int i = 0; i < cache->num_regs; i++) {
 		const struct sh_reg_info *ri = sh_reg_get_info(target, i);
 
-		arch_reg_list[i].reg = ri;
 		arch_reg_list[i].target = target;
+		arch_reg_list[i].data_type.type = ri->type;
+		arch_reg_list[i].reg = ri;
 
 		cache->reg_list[i].name = ri->name;
 		cache->reg_list[i].number = ri->index_gdb;
-		cache->reg_list[i].size = 32;
+		cache->reg_list[i].size = sh_reg_type_to_size(target, ri->type);
+		cache->reg_list[i].reg_data_type = &arch_reg_list[i].data_type;
 		cache->reg_list[i].value = &reg_values[i * 4];
 		cache->reg_list[i].exist = true;
 		cache->reg_list[i].type = &sh_reg_type;

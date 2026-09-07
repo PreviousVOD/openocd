@@ -3,6 +3,10 @@
 #ifndef OPENOCD_TARGET_SH_SH_H
 #define OPENOCD_TARGET_SH_SH_H
 
+#include <target/register.h>
+#include <target/target.h>
+#include <target/target_type.h>
+
 #include "sh_mon.h"
 #include "sh_udi.h"
 
@@ -26,6 +30,7 @@ enum sh_reg_model {
 
 struct sh_reg {
 	struct target *target;
+	struct reg_data_type data_type;
 	const struct sh_reg_info *reg;
 };
 
