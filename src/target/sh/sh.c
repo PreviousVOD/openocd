@@ -9,10 +9,6 @@
 #include <time.h>
 
 #include <helper/log.h>
-#include <helper/time_support.h>
-#include <target/register.h>
-#include <target/target.h>
-#include <target/target_type.h>
 
 #include "sh.h"
 #include "sh_hbc.h"

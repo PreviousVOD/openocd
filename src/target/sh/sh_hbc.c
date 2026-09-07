@@ -1,9 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include <helper/log.h>
-#include <helper/time_support.h>
-#include <target/target.h>
-#include <target/target_type.h>
 
 #include "sh.h"
 #include "sh_hbc.h"
