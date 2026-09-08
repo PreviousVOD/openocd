@@ -6,27 +6,25 @@
 #include "sh.h"
 #include "sh_mon.h"
 
-#define SH_MON_MAGIC_BREAK_VAL 0x42524B00
-#define SH_MON_MAGIC_BREAK_MSK 0xFFFFFF00
+#define SH_MON_MAGIC_BREAK_VAL  0x42524B00
+#define SH_MON_MAGIC_BREAK_MSK  0xFFFFFF00
 
-#define SH_MON_MAGIC_VER_VAL 0x54470000
-#define SH_MON_MAGIC_VER_MSK 0xFFFF0000
+#define SH_MON_MAGIC_VER_VAL    0x54470000
+#define SH_MON_MAGIC_VER_MSK    0xFFFF0000
 
-#define SH_MON_CMD_GET_VERSION 0U
-#define SH_MON_CMD_WRITE_MEMORY 1U
-#define SH_MON_CMD_READ_MEMORY 2U
-#define SH_MON_CMD_WRITE_MEMORY_BLOCK 3U
-#define SH_MON_CMD_READ_MEMORY_BLOCK 4U
-#define SH_MON_CMD_WRITE_CORE_REG 5U
-#define SH_MON_CMD_READ_CORE_REG 6U
-#define SH_MON_CMD_EXEC_INSN 7U
-#define SH_MON_CMD_EXEC_SEQ 8U
-#define SH_MON_CMD_GO 9U
+#define SH_MON_CMD_GET_VERSION          0U
+#define SH_MON_CMD_WRITE_MEMORY         1U
+#define SH_MON_CMD_READ_MEMORY          2U
+#define SH_MON_CMD_WRITE_MEMORY_BLOCK   3U
+#define SH_MON_CMD_READ_MEMORY_BLOCK    4U
+#define SH_MON_CMD_WRITE_CORE_REG       5U
+#define SH_MON_CMD_READ_CORE_REG        6U
+#define SH_MON_CMD_EXEC_INSN            7U
+#define SH_MON_CMD_EXEC_SEQ             8U
+#define SH_MON_CMD_GO                   9U
 
-#define SH_MON_CMD_ENCODE(cmd, param) \
-	((uint32_t)((param << 24U) | (SH_MON_CMD_ ## cmd << 16U)))
-
-#define SH_MON_MAX_REG_COUNT 24
+#define SH_MON_CMD_ENCODE(cmd, param)   ((uint32_t)((param << 24U) | (SH_MON_CMD_ ## cmd << 16U)))
+#define SH_MON_MAX_REG_COUNT            24
 
 static inline uint8_t sh_mon_size_to_param(struct target *target, uint32_t size)
 {

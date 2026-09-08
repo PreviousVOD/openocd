@@ -93,17 +93,17 @@ static int sh_poll(struct target *target)
 }
 
 static const char *sh_reg_model_list[] = {
-	[SH_REG_MODEL_SH] = "sh",
-	[SH_REG_MODEL_SH3] = "sh3",
-	[SH_REG_MODEL_SH3E] = "sh3e",
-	[SH_REG_MODEL_SH2E] = "sh2e",
-	[SH_REG_MODEL_SH2A] = "sh2a",
-	[SH_REG_MODEL_SH2A_NOFPU] = "sh2a-nofpu",
-	[SH_REG_MODEL_SH_DSP] = "sh-dsp",
-	[SH_REG_MODEL_SH3_DSP] = "sh3-dsp",
-	[SH_REG_MODEL_SH4] = "sh4",
-	[SH_REG_MODEL_SH4_NOFPU] = "sh4-nofpu",
-	[SH_REG_MODEL_SH4AL_DSP] = "sh4al-dsp",
+	[SH_REG_MODEL_SH]               = "sh",
+	[SH_REG_MODEL_SH3]              = "sh3",
+	[SH_REG_MODEL_SH3E]             = "sh3e",
+	[SH_REG_MODEL_SH2E]             = "sh2e",
+	[SH_REG_MODEL_SH2A]             = "sh2a",
+	[SH_REG_MODEL_SH2A_NOFPU]       = "sh2a-nofpu",
+	[SH_REG_MODEL_SH_DSP]           = "sh-dsp",
+	[SH_REG_MODEL_SH3_DSP]          = "sh3-dsp",
+	[SH_REG_MODEL_SH4]              = "sh4",
+	[SH_REG_MODEL_SH4_NOFPU]        = "sh4-nofpu",
+	[SH_REG_MODEL_SH4AL_DSP]        = "sh4al-dsp",
 };
 
 static int sh_set_reg_model(struct target *target, const char *reg_model)
