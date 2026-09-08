@@ -59,7 +59,7 @@ struct sh_info {
 	uint32_t reg_arch_len;
 };
 
-struct sh_info *target_to_sh(struct target *target);
+struct sh_info *target_to_sh(const struct target *target);
 void sh_memory_store(struct target *target, uint8_t *buffer, uint32_t size,
 		     uint32_t value);
 void sh_memory_load(struct target *target, const uint8_t *buffer, uint32_t size,

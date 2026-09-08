@@ -20,7 +20,7 @@
 #define SH_MONITOR_TIMEOUT_MS 1000
 #define SH_UDI_TIMEOUT_MS 1000
 
-struct sh_info *target_to_sh(struct target *target)
+struct sh_info *target_to_sh(const struct target *target)
 {
 	return (struct sh_info *)target->arch_info;
 }
@@ -704,7 +704,9 @@ static int sh_remove_watchpoint(struct target *target,
 
 static const char *sh_get_gdb_arch(const struct target *target)
 {
-	return "sh";
+	struct sh_info *sh = target_to_sh(target);
+
+	return sh_reg_model_list[sh->opt.reg_model];
 }
 
 static int sh_get_gdb_reg_list(struct target *target, struct reg ***reg_list,
@@ -715,11 +717,11 @@ static int sh_get_gdb_reg_list(struct target *target, struct reg ***reg_list,
 
 	*reg_list_size = sh->reg_arch_len;
 	*reg_list = malloc((*reg_list_size) * sizeof(struct reg *));
-	if (!reg_list)
+	if (!*reg_list)
 		return ERROR_FAIL;
 
 	for (uint32_t i = 0; i < sh->reg_arch_len; i++)
-			(*reg_list)[i] = &sh->reg_cache->reg_list[i];
+		(*reg_list)[i] = &sh->reg_cache->reg_list[i];
 
 	/* TODO: distinguish different register classes. */
 
