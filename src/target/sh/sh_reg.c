@@ -41,6 +41,7 @@ enum sh_reg_acc_type {
 	SH_REG_ACC_TYPE_DIRECT,
 	SH_REG_ACC_TYPE_INDIRECT,
 	SH_REG_ACC_TYPE_BANKED,
+	SH_REG_ACC_TYPE_SPECIAL,
 };
 
 struct sh_reg_acc_indirect_info {
@@ -51,6 +52,16 @@ struct sh_reg_acc_indirect_info {
 	uint16_t wr_seq[SH_REG_ACC_SEQ_LEN];
 };
 
+struct sh_reg_acc_special_info {
+	int (*get)(struct target *target, struct sh_reg_info *reg,
+		   uint8_t *buffer);
+	const void *arg_get;
+
+	int (*set)(struct target *target, struct sh_reg_info *reg,
+		   const uint8_t *buffer);
+	const void *arg_set;
+};
+
 /* TODO: Mark float registers here. */
 struct sh_reg_info {
 	const char *name;
@@ -59,8 +70,9 @@ struct sh_reg_info {
 	enum sh_reg_acc_type acc_type;
 	union {
 		int index_direct;
-		int index_banked;
 		const struct sh_reg_acc_indirect_info *indirect;
+		int index_banked;
+		const struct sh_reg_acc_special_info *special;
 	} acc;
 };
 
@@ -141,12 +153,12 @@ static const struct sh_reg_info sh_regs_sh2a[] = {
 	SH_REG_DIRECT_ENTRY("r14", REG_TYPE_UINT32, 14, SH_MON_REG_IDX_R14),
 	SH_REG_DIRECT_ENTRY("r15", REG_TYPE_UINT32, 15, SH_MON_REG_IDX_R15),
 	SH_REG_DIRECT_ENTRY("pc", REG_TYPE_UINT32, 16, SH_MON_REG_IDX_PC),
-	SH_REG_DIRECT_ENTRY("sr", REG_TYPE_UINT32, 22, SH_MON_REG_IDX_SR),
+	SH_REG_DIRECT_ENTRY("pr", REG_TYPE_UINT32, 17, SH_MON_REG_IDX_PR),
 	SH_REG_DIRECT_ENTRY("gbr", REG_TYPE_UINT32, 18, SH_MON_REG_IDX_GBR),
 	SH_REG_DIRECT_ENTRY("vbr", REG_TYPE_UINT32, 19, SH_MON_REG_IDX_VBR),
 	SH_REG_DIRECT_ENTRY("mach", REG_TYPE_UINT32, 20, SH_MON_REG_IDX_MACH),
 	SH_REG_DIRECT_ENTRY("macl", REG_TYPE_UINT32, 21, SH_MON_REG_IDX_MACL),
-	SH_REG_DIRECT_ENTRY("pr", REG_TYPE_UINT32, 17, SH_MON_REG_IDX_PR),
+	SH_REG_DIRECT_ENTRY("sr", REG_TYPE_UINT32, 22, SH_MON_REG_IDX_SR),
 	SH_REG_DIRECT_ENTRY("tbr", REG_TYPE_UINT32, 66, SH_MON_REG_IDX_TBR),
 };
 
@@ -246,7 +258,7 @@ static int sh_reg_get_count(struct target *target, uint32_t *count)
 {
 	struct sh_info *sh = target_to_sh(target);
 	const enum sh_reg_model model = sh->opt.reg_model;
-	size_t c = 0;
+	int c = 0;
 
 	if (model >= SH_REG_MODEL_INVALID)
 		return ERROR_FAIL;
@@ -254,33 +266,21 @@ static int sh_reg_get_count(struct target *target, uint32_t *count)
 	const struct sh_reg_model_info *m = &sh_reg_models[model];
 
 	for (size_t i = 0; i < m->len; i++) {
-		c += m->groups[i].len;
+		const struct sh_reg_group_info *g = &m->groups[i];
+		for (size_t j = 0; j < g->len; j++) {
+			const struct sh_reg_info *r = &g->regs[j];
+			if (r->index_gdb > c)
+				c = r->index_gdb;
+		}
 	}
 
-	*count = c;
+	*count = c + 1;
 
 	return ERROR_OK;
 }
 
-static int sh_reg_type_to_size(struct target *target, enum reg_type type)
-{
-	switch (type) {
-	case REG_TYPE_IEEE_DOUBLE:
-		return 64;
-
-	case REG_TYPE_IEEE_SINGLE:
-		return 32;
-
-	case REG_TYPE_UINT32:
-		return 32;
-
-	default:
-		return -1;
-	}
-}
-
 static const struct sh_reg_info *sh_reg_get_info(struct target *target,
-						 size_t index)
+						 int index)
 {
 	struct sh_info *sh = target_to_sh(target);
 	const enum sh_reg_model model = sh->opt.reg_model;
@@ -290,12 +290,12 @@ static const struct sh_reg_info *sh_reg_get_info(struct target *target,
 
 	const struct sh_reg_model_info *m = &sh_reg_models[model];
 
-	size_t base = 0;
 	for (size_t i = 0; i < m->len; i++) {
-		if (index >= base + m->groups[i].len) {
-			base += m->groups[i].len;
-		} else {
-			return &m->groups[i].regs[index - base];
+		const struct sh_reg_group_info *g = &m->groups[i];
+		for (size_t j = 0; j < g->len; j++) {
+			const struct sh_reg_info *r = &g->regs[j];
+			if (r->index_gdb == index)
+				return r;
 		}
 	}
 
@@ -345,10 +345,10 @@ int sh_reg_get(struct reg *reg)
 
 		break;
 	}
-	case SH_REG_ACC_TYPE_BANKED: {
+	case SH_REG_ACC_TYPE_SPECIAL: {
 		LOG_TARGET_DEBUG(target, "banked reg read, %" PRIu32,
 				 ri->index_gdb);
-		/* TODO: Add banked register read */
+		/* TODO: Add special register read */
 		value = 0xBBBBAAAA;
 
 		break;
@@ -407,7 +407,7 @@ int sh_reg_set(struct reg *reg, uint8_t *buf)
 
 		break;
 	}
-	case SH_REG_ACC_TYPE_BANKED: {
+	case SH_REG_ACC_TYPE_SPECIAL: {
 		LOG_TARGET_DEBUG(target, "banked reg write, %" PRIu32,
 				 ri->index_gdb);
 		/* TODO: Add banked register write */
@@ -472,6 +472,7 @@ int sh_reg_setup_cache(struct target *target)
 		return ERROR_FAIL;
 	}
 
+	/* TODO: Total size will be wrong if we add double registers. */
 	uint8_t *reg_values = calloc(arch_reg_count, SH_REG_SIZE);
 	if (!reg_values) {
 		free(arch_reg_list);
@@ -483,21 +484,28 @@ int sh_reg_setup_cache(struct target *target)
 
 	for (unsigned int i = 0; i < cache->num_regs; i++) {
 		const struct sh_reg_info *ri = sh_reg_get_info(target, i);
+		struct sh_reg *ar = &arch_reg_list[i];
+		struct reg *r = &cache->reg_list[i];
 
-		arch_reg_list[i].target = target;
-		arch_reg_list[i].data_type.type = ri->type;
-		arch_reg_list[i].reg = ri;
+		ar->target = target;
+		ar->reg = ri;
 
-		cache->reg_list[i].name = ri->name;
-		cache->reg_list[i].number = ri->index_gdb;
-		cache->reg_list[i].size = sh_reg_type_to_size(target, ri->type);
-		cache->reg_list[i].reg_data_type = &arch_reg_list[i].data_type;
-		cache->reg_list[i].value = &reg_values[i * 4];
-		cache->reg_list[i].exist = true;
-		cache->reg_list[i].type = &sh_reg_type;
-		cache->reg_list[i].arch_info = &arch_reg_list[i];
-		cache->reg_list[i].dirty = false;
-		cache->reg_list[i].valid = false;
+		if (ri == NULL) {
+			r->exist = false;
+		} else {
+			ar->data_type.type = ri->type;
+
+			r->name = ri->name;
+			r->number = ri->index_gdb;
+			r->size = sh_reg_type_to_size(target, ri->type);
+			r->reg_data_type = &ar->data_type;
+			r->value = &reg_values[i * 4];
+			r->exist = true;
+			r->type = &sh_reg_type;
+			r->arch_info = ar;
+			r->dirty = false;
+			r->valid = false;
+		}
 	}
 
 	sh->reg_cache = cache;
