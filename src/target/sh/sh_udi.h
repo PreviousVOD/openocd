@@ -26,4 +26,4 @@ int sh_udi_interrupt(struct sh_udi *udi);
 int sh_udi_break(struct sh_udi *udi);
 int sh_udi_break_forced(struct sh_udi *udi);
 
-#endif /* OPENOCD_TARGET_SH_SH_UDI_H */
+#endif	/* OPENOCD_TARGET_SH_SH_UDI_H */
