@@ -5,4 +5,4 @@
 
 int sh_reg_setup_cache(struct target *target);
 
-#endif /* OPENOCD_TARGET_SH_SH_REG_H */
+#endif	/* OPENOCD_TARGET_SH_SH_REG_H */

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #ifdef HAVE_CONFIG_H
 #include "config.h"
@@ -10,44 +10,38 @@
 #include "sh_udi.h"
 
 /* Boundary scan mode or boundary scan TAP */
-#define SH_UDI_BSIR_LENGTH 4
-#define SH_UDI_BSDR_LENGTH 32
+#define SH_UDI_BSIR_LENGTH      4
+#define SH_UDI_BSDR_LENGTH      32
 
-#define SH_UDI_BSIR_OPC_EXTEST 0x00 /* BSIR - EXTEST */
-#define SH_UDI_BSIR_OPC_ASE_SWITCH \
-	0x03 /* BSIR - Switch to ASE mode - Certain SH-2A */
-#define SH_UDI_BSIR_OPC_SAMPLE_PRELOAD 0x04 /* BSIR - SAMPLE / PRELOAD */
-#define SH_UDI_BSIR_OPC_CLAMP 0x06 /* BSIR - CLAMP */
-#define SH_UDI_BSIR_OPC_HIGHZ 0x07 /* BSIR - High-Z */
-#define SH_UDI_BSIR_OPC_IDCODE 0x0E /* BSIR - IDCODE */
-#define SH_UDI_BSIR_OPC_BYPASS 0x0F /* BSIR - BYPASS*/
+#define SH_UDI_BSIR_OPC_EXTEST          0x00	/* BSIR - EXTEST */
+#define SH_UDI_BSIR_OPC_ASE_SWITCH      0x03	/* BSIR - Switch to ASE mode - Certain SH-2A */
+#define SH_UDI_BSIR_OPC_SAMPLE_PRELOAD  0x04	/* BSIR - SAMPLE / PRELOAD */
+#define SH_UDI_BSIR_OPC_CLAMP           0x06	/* BSIR - CLAMP */
+#define SH_UDI_BSIR_OPC_HIGHZ           0x07	/* BSIR - High-Z */
+#define SH_UDI_BSIR_OPC_IDCODE          0x0E	/* BSIR - IDCODE */
+#define SH_UDI_BSIR_OPC_BYPASS          0x0F	/* BSIR - BYPASS*/
 
 /* H-UDI ASE mode */
-#define SH_UDI_SDIR_LENGTH 16
-#define SH_UDI_SDDR_LENGTH 32
-#define SH_UDI_SDSR_LENGTH 3
-#define SH_UDI_SDIR_ENCODE(x) (((SH_UDI_SDIR_OPC_##x) << 12) | 0x0FFD)
+#define SH_UDI_SDIR_LENGTH      16
+#define SH_UDI_SDDR_LENGTH      32
+#define SH_UDI_SDSR_LENGTH      3
+#define SH_UDI_SDIR_ENCODE(x)   (((SH_UDI_SDIR_OPC_ ## x) << 12) | 0x0FFD)
 
-#define SH_UDI_SDIR_OPC_SLEEP_RECOVER \
-	0x01 /* SDIR - Recover from sleep mode - certain SH-3 */
-#define SH_UDI_SDIR_OPC_ASE_LOAD \
-	0x05 /* SDIR - Load binary to ASE memory address */
-#define SH_UDI_SDIR_OPC_RST_NEGATE 0x06 /* SDIR - Release H-UDI reset */
-#define SH_UDI_SDIR_OPC_RST_ASSERT 0x07 /* SDIR - Assert H-UDI reset */
-#define SH_UDI_SDIR_OPC_ASE_LOAD_END \
-	0x08 /* SDIR - End the load of the ASE binary */
-#define SH_UDI_SDIR_OPC_IRQ 0x0B /* SDIR - Trigger an H-UDI interrupt */
-#define SH_UDI_SDIR_OPC_BREAK \
-	0x0C /* SDIR - Trigger an H-UDI break (to ASE monitor) */
-#define SH_UDI_SDIR_OPC_BREAK_FORCED \
-	0x0D /* SDIR - Forced H-UDI break - SH-2 only */
-#define SH_UDI_SDIR_OPC_IDCODE 0x0E /* SDIR - IDCODE, seems same as BS mode*/
-#define SH_UDI_SDIR_OPC_BYPASS 0x0F /* SDIR - BYPASS */
+#define SH_UDI_SDIR_OPC_SLEEP_RECOVER   0x01	/* SDIR - Recover from sleep mode - certain SH-3 */
+#define SH_UDI_SDIR_OPC_ASE_LOAD        0x05	/* SDIR - Load binary to ASE memory address */
+#define SH_UDI_SDIR_OPC_RST_NEGATE      0x06	/* SDIR - Release H-UDI reset */
+#define SH_UDI_SDIR_OPC_RST_ASSERT      0x07	/* SDIR - Assert H-UDI reset */
+#define SH_UDI_SDIR_OPC_ASE_LOAD_END    0x08	/* SDIR - End the load of the ASE binary */
+#define SH_UDI_SDIR_OPC_IRQ             0x0B	/* SDIR - Trigger an H-UDI interrupt */
+#define SH_UDI_SDIR_OPC_BREAK           0x0C	/* SDIR - Trigger an H-UDI break (to ASE monitor) */
+#define SH_UDI_SDIR_OPC_BREAK_FORCED    0x0D	/* SDIR - Forced H-UDI break - SH-2 only */
+#define SH_UDI_SDIR_OPC_IDCODE          0x0E	/* SDIR - IDCODE, seems same as BS mode*/
+#define SH_UDI_SDIR_OPC_BYPASS          0x0F	/* SDIR - BYPASS */
 
 static int sh_udi_write_ir(struct sh_udi *udi, uint16_t out, uint32_t *in)
 {
 	int ret;
-	struct scan_field f = { 0 };
+	struct scan_field f = {0};
 	uint8_t ir_o[4];
 	uint8_t ir_i[4];
 
@@ -74,7 +68,7 @@ static int sh_udi_write_ir(struct sh_udi *udi, uint16_t out, uint32_t *in)
 static int sh_udi_shift_dr(struct sh_udi *udi, uint32_t out, uint32_t *in)
 {
 	int ret;
-	struct scan_field f = { 0 };
+	struct scan_field f = {0};
 	uint8_t dr_i[4];
 	uint8_t dr_o[4];
 
@@ -101,7 +95,7 @@ static int sh_udi_shift_dr(struct sh_udi *udi, uint32_t out, uint32_t *in)
 static int sh_udi_read_sr(struct sh_udi *udi, uint8_t *sr_i)
 {
 	int ret;
-	struct scan_field f = { 0 };
+	struct scan_field f = {0};
 	uint8_t sr_o = 0x00;
 
 	/* SR is muxed with DR, shift 3 bit is enough for us. */
@@ -126,7 +120,8 @@ static int sh_udi_poll_busy(struct sh_udi *udi)
 
 	int64_t time_start = timeval_ms();
 
-	do {
+	do
+	{
 		ret = sh_udi_read_sr(udi, &sr);
 		if (ret != ERROR_OK)
 			return ret;

@@ -24,29 +24,28 @@
 #define SH_MON_CMD_GO 9U
 
 #define SH_MON_CMD_ENCODE(cmd, param) \
-	((uint32_t)((param << 24U) | (SH_MON_CMD_##cmd << 16U)))
+	((uint32_t)((param << 24U) | (SH_MON_CMD_ ## cmd << 16U)))
 
 #define SH_MON_MAX_REG_COUNT 24
 
 static inline uint8_t sh_mon_size_to_param(struct target *target, uint32_t size)
 {
 	switch (size) {
-	case 1:
-		return 0;
+		case 1:
+			return 0;
 
-	case 2:
-		return 1;
+		case 2:
+			return 1;
 
-	case 4:
-		return 2;
+		case 4:
+			return 2;
 
-	default:
-		return 0xFF;
+		default:
+			return 0xFF;
 	}
 }
 
-int sh_mon_break_check(struct target *target, uint8_t *reason,
-		       uint32_t timeout_ms)
+int sh_mon_break_check(struct target *target, uint8_t *reason, uint32_t timeout_ms)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
@@ -58,13 +57,12 @@ int sh_mon_break_check(struct target *target, uint8_t *reason,
 	/* Check only once if timeout_ms = 0 */
 
 	do {
-		ret = sh_udi_exchange_data_nowait(&sh->udi, 0x00000000,
-						  &marker);
+		ret = sh_udi_exchange_data_nowait(&sh->udi, 0x00000000, &marker);
 		if (ret != ERROR_OK)
 			return ret;
 
 		if ((marker & SH_MON_MAGIC_BREAK_MSK) ==
-		    SH_MON_MAGIC_BREAK_VAL) {
+			SH_MON_MAGIC_BREAK_VAL) {
 			got_break = true;
 			break;
 		}
@@ -74,8 +72,7 @@ int sh_mon_break_check(struct target *target, uint8_t *reason,
 	if (!got_break)
 		return ERROR_TARGET_TIMEOUT;
 
-	LOG_TARGET_DEBUG(target, "monitor break reached, marker=%" PRIx32,
-			 marker);
+	LOG_TARGET_DEBUG(target, "monitor break reached, marker=%" PRIx32, marker);
 
 	if (reason)
 		*reason = marker & 0xFFU;
@@ -92,8 +89,9 @@ int sh_mon_get_version(struct target *target, uint32_t *ver)
 
 	int count = 0;
 	do {
-		ret = sh_udi_exchange_data_nowait(
-			&sh->udi, SH_MON_CMD_ENCODE(GET_VERSION, 0), &version);
+		ret = sh_udi_exchange_data_nowait(&sh->udi,
+				SH_MON_CMD_ENCODE(GET_VERSION, 0),
+				&version);
 		if (ret != ERROR_OK)
 			return ret;
 
@@ -107,15 +105,13 @@ int sh_mon_get_version(struct target *target, uint32_t *ver)
 	return 0;
 }
 
-int sh_mon_write_memory(struct target *target, uint32_t addr, uint8_t size,
-			uint32_t val)
+int sh_mon_write_memory(struct target *target, uint32_t addr, uint8_t size, uint32_t val)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
 	const uint8_t wr_param = sh_mon_size_to_param(target, size);
 
-	ret = sh_udi_exchange_data(
-		&sh->udi, SH_MON_CMD_ENCODE(WRITE_MEMORY, wr_param), NULL);
+	ret = sh_udi_exchange_data(&sh->udi, SH_MON_CMD_ENCODE(WRITE_MEMORY, wr_param), NULL);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -126,15 +122,13 @@ int sh_mon_write_memory(struct target *target, uint32_t addr, uint8_t size,
 	return sh_udi_exchange_data(&sh->udi, val, NULL);
 }
 
-int sh_mon_read_memory(struct target *target, uint32_t addr, uint8_t size,
-		       uint32_t *val)
+int sh_mon_read_memory(struct target *target, uint32_t addr, uint8_t size, uint32_t *val)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
 	const uint8_t rd_param = sh_mon_size_to_param(target, size);
 
-	ret = sh_udi_exchange_data(
-		&sh->udi, SH_MON_CMD_ENCODE(READ_MEMORY, rd_param), NULL);
+	ret = sh_udi_exchange_data(&sh->udi, SH_MON_CMD_ENCODE(READ_MEMORY, rd_param), NULL);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -145,17 +139,18 @@ int sh_mon_read_memory(struct target *target, uint32_t addr, uint8_t size,
 	return sh_udi_exchange_data(&sh->udi, 0, val);
 }
 
-int sh_mon_write_block(struct target *target, uint32_t addr, uint8_t size,
-		       const uint8_t *buffer, uint32_t count)
+int sh_mon_write_block(struct target *target,
+	uint32_t addr,
+	uint8_t size,
+	const uint8_t *buffer,
+	uint32_t count)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
 	const uint8_t wr_param = sh_mon_size_to_param(target, size);
 	const uint32_t addr_end = addr + size * (count - 1);
 
-	ret = sh_udi_exchange_data(
-		&sh->udi, SH_MON_CMD_ENCODE(WRITE_MEMORY_BLOCK, wr_param),
-		NULL);
+	ret = sh_udi_exchange_data(&sh->udi, SH_MON_CMD_ENCODE(WRITE_MEMORY_BLOCK, wr_param), NULL);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -179,16 +174,18 @@ int sh_mon_write_block(struct target *target, uint32_t addr, uint8_t size,
 	return 0;
 }
 
-int sh_mon_read_block(struct target *target, uint32_t addr, uint8_t size,
-		      uint8_t *buffer, uint32_t count)
+int sh_mon_read_block(struct target *target,
+	uint32_t addr,
+	uint8_t size,
+	uint8_t *buffer,
+	uint32_t count)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
 	const uint8_t rd_param = sh_mon_size_to_param(target, size);
 	const uint32_t addr_end = addr + size * (count - 1);
 
-	ret = sh_udi_exchange_data(
-		&sh->udi, SH_MON_CMD_ENCODE(READ_MEMORY_BLOCK, rd_param), NULL);
+	ret = sh_udi_exchange_data(&sh->udi, SH_MON_CMD_ENCODE(READ_MEMORY_BLOCK, rd_param), NULL);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -228,8 +225,7 @@ int sh_mon_write_core_reg(struct target *target, uint32_t index, uint32_t value)
 	if (index >= SH_MON_MAX_REG_COUNT)
 		return ERROR_COMMAND_ARGUMENT_INVALID;
 
-	ret = sh_udi_exchange_data(
-		&sh->udi, SH_MON_CMD_ENCODE(WRITE_CORE_REG, index), NULL);
+	ret = sh_udi_exchange_data(&sh->udi, SH_MON_CMD_ENCODE(WRITE_CORE_REG, index), NULL);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -250,8 +246,7 @@ int sh_mon_read_core_reg(struct target *target, uint32_t index, uint32_t *value)
 	if (index >= SH_MON_MAX_REG_COUNT)
 		return ERROR_COMMAND_ARGUMENT_INVALID;
 
-	ret = sh_udi_exchange_data(
-		&sh->udi, SH_MON_CMD_ENCODE(READ_CORE_REG, index), NULL);
+	ret = sh_udi_exchange_data(&sh->udi, SH_MON_CMD_ENCODE(READ_CORE_REG, index), NULL);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -259,13 +254,12 @@ int sh_mon_read_core_reg(struct target *target, uint32_t index, uint32_t *value)
 }
 
 int sh_mon_exec_insn(struct target *target, uint16_t opcode, uint32_t out,
-		     uint32_t *in)
+	uint32_t *in)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
 
-	ret = sh_udi_exchange_data(&sh->udi, SH_MON_CMD_ENCODE(EXEC_INSN, 0),
-				   NULL);
+	ret = sh_udi_exchange_data(&sh->udi, SH_MON_CMD_ENCODE(EXEC_INSN, 0), NULL);
 	if (ret != ERROR_OK)
 		return ret;
 

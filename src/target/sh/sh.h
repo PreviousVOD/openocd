@@ -60,9 +60,7 @@ struct sh_info {
 };
 
 struct sh_info *target_to_sh(const struct target *target);
-void sh_memory_store(struct target *target, uint8_t *buffer, uint32_t size,
-		     uint32_t value);
-void sh_memory_load(struct target *target, const uint8_t *buffer, uint32_t size,
-		    uint32_t *value);
+void sh_memory_store(struct target *target, uint8_t *buffer, uint32_t size, uint32_t value);
+void sh_memory_load(struct target *target, const uint8_t *buffer, uint32_t size, uint32_t *value);
 
-#endif /* OPENOCD_TARGET_SH_SH_H */
+#endif	/* OPENOCD_TARGET_SH_SH_H */

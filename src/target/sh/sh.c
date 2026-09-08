@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #ifdef HAVE_CONFIG_H
 #include "config.h"
@@ -15,10 +15,11 @@
 #include "sh_mon.h"
 #include "sh_reg.h"
 
-/* WARNING: SH architecture is bi-endian (run-time selected by MD pins), need to consider supporting both. For now, only BE supported. */
+/* WARNING: SH architecture is bi-endian (run-time selected by MD pins), need to consider supporting
+ * both. For now, only BE supported. */
 
-#define SH_MONITOR_TIMEOUT_MS 1000
-#define SH_UDI_TIMEOUT_MS 1000
+#define SH_MONITOR_TIMEOUT_MS   1000
+#define SH_UDI_TIMEOUT_MS       1000
 
 struct sh_info *target_to_sh(const struct target *target)
 {
@@ -26,44 +27,44 @@ struct sh_info *target_to_sh(const struct target *target)
 }
 
 void sh_memory_store(struct target *target, uint8_t *buffer, uint32_t size,
-		     uint32_t value)
+	uint32_t value)
 {
 	switch (size) {
-	case 1:
-		buffer[0] = value;
-		break;
+		case 1:
+			buffer[0] = value;
+			break;
 
-	case 2:
-		h_u16_to_be(buffer, value);
-		break;
+		case 2:
+			h_u16_to_be(buffer, value);
+			break;
 
-	case 4:
-		h_u32_to_be(buffer, value);
-		break;
+		case 4:
+			h_u32_to_be(buffer, value);
+			break;
 
-	default:
-		break;
+		default:
+			break;
 	}
 }
 
 void sh_memory_load(struct target *target, const uint8_t *buffer, uint32_t size,
-		    uint32_t *value)
+	uint32_t *value)
 {
 	switch (size) {
-	case 1:
-		*value = buffer[0] << 24;
-		break;
+		case 1:
+			*value = buffer[0] << 24;
+			break;
 
-	case 2:
-		*value = be_to_h_u16(buffer) << 16;
-		break;
+		case 2:
+			*value = be_to_h_u16(buffer) << 16;
+			break;
 
-	case 4:
-		*value = be_to_h_u32(buffer);
-		break;
+		case 4:
+			*value = be_to_h_u32(buffer);
+			break;
 
-	default:
-		break;
+		default:
+			break;
 	}
 }
 
@@ -139,7 +140,7 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 
 		if (goi->argc == 0) {
 			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
-					 "-monitor ?name.bin?");
+				"-monitor ?name.bin?");
 			return JIM_ERR;
 		}
 
@@ -164,7 +165,7 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 
 		if (goi->argc == 0) {
 			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
-					 "-reg ?sh/sh2/sh2a/sh2e...?");
+				"-reg ?sh/sh2/sh2a/sh2e...?");
 
 			return JIM_ERR;
 		}
@@ -189,7 +190,7 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 
 		if (goi->argc == 0) {
 			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
-					 "-boot ?0x0123ABCD?");
+				"-boot ?0x0123ABCD?");
 			return JIM_ERR;
 		}
 
@@ -211,7 +212,7 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 
 		if (goi->argc == 0) {
 			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
-					 "-break ?0x0123ABCD?");
+				"-break ?0x0123ABCD?");
 			return JIM_ERR;
 		}
 
@@ -240,8 +241,7 @@ static int sh_create_target(struct target *target)
 
 	target->arch_info = calloc(1, sizeof(struct sh_info));
 	if (!target->arch_info) {
-		LOG_TARGET_ERROR(target,
-				 "Failed to allocate SH target structure.");
+		LOG_TARGET_ERROR(target, "Failed to allocate SH target structure.");
 		return ERROR_FAIL;
 	}
 
@@ -257,7 +257,7 @@ static int sh_create_target(struct target *target)
 }
 
 static int sh_init_target(struct command_context *cmd_ctx,
-			  struct target *target)
+	struct target *target)
 {
 	LOG_TARGET_DEBUG(target, "sh_init_target()");
 
@@ -270,88 +270,87 @@ static int sh_examine_monitor_pre(struct target *target)
 	struct sh_info *sh = target_to_sh(target);
 	const uint32_t fam = sh->opt.ase_boot.family;
 
-	LOG_TARGET_DEBUG(target, "Executing pre-load sequence, family=%" PRIu32,
-			 fam);
+	LOG_TARGET_DEBUG(target, "Executing pre-load sequence, family=%" PRIu32, fam);
 
 	if (fam > 5)
 		return ERROR_FAIL;
 
 	switch (fam) {
-	case 0: { /* Family 0 - 0C - 07 - 06 - */
-		ret = sh_udi_break(&sh->udi);
-		if (ret != ERROR_OK)
-			return ret;
+		case 0: {	/* Family 0 - 0C - 07 - 06 - */
+			ret = sh_udi_break(&sh->udi);
+			if (ret != ERROR_OK)
+				return ret;
 
-		ret = sh_udi_reset_assert(&sh->udi);
-		if (ret != ERROR_OK)
-			return ret;
+			ret = sh_udi_reset_assert(&sh->udi);
+			if (ret != ERROR_OK)
+				return ret;
 
-		ret = sh_udi_reset_negate(&sh->udi);
-		if (ret != ERROR_OK)
-			return ret;
+			ret = sh_udi_reset_negate(&sh->udi);
+			if (ret != ERROR_OK)
+				return ret;
 
-		break;
-	}
+			break;
+		}
 
-	case 1: { /* Family 1 - 01 - 06 - 07 - */
-		ret = sh_udi_recover(&sh->udi);
-		if (ret != ERROR_OK)
-			return ret;
+		case 1: {	/* Family 1 - 01 - 06 - 07 - */
+			ret = sh_udi_recover(&sh->udi);
+			if (ret != ERROR_OK)
+				return ret;
 
-		ret = sh_udi_reset_negate(&sh->udi);
-		if (ret != ERROR_OK)
-			return ret;
+			ret = sh_udi_reset_negate(&sh->udi);
+			if (ret != ERROR_OK)
+				return ret;
 
-		ret = sh_udi_reset_assert(&sh->udi);
-		if (ret != ERROR_OK)
-			return ret;
+			ret = sh_udi_reset_assert(&sh->udi);
+			if (ret != ERROR_OK)
+				return ret;
 
-		break;
-	}
+			break;
+		}
 
-	case 2:
-	case 3:
-	case 4: { /* Family 2 / 3 / 4 */
-		ret = sh_udi_reset_negate(&sh->udi);
-		if (ret != ERROR_OK)
-			return ret;
+		case 2:
+		case 3:
+		case 4: {	/* Family 2 / 3 / 4 */
+			ret = sh_udi_reset_negate(&sh->udi);
+			if (ret != ERROR_OK)
+				return ret;
 
-		ret = sh_udi_reset_assert(&sh->udi);
-		if (ret != ERROR_OK)
-			return ret;
+			ret = sh_udi_reset_assert(&sh->udi);
+			if (ret != ERROR_OK)
+				return ret;
 
-		break;
-	}
+			break;
+		}
 
-	case 5: /* SH7786 only, not for now. */
-	default:
-		break;
+		case 5:	/* SH7786 only, not for now. */
+		default:
+			break;
 	}
 
 	return 0;
 }
 
 static uint32_t sh_examine_sect_pack(struct target *target, uint32_t addr,
-				     uint32_t size)
+	uint32_t size)
 {
 	struct sh_info *sh = target_to_sh(target);
 	const uint32_t packer = sh->opt.ase_boot.packer;
 
 	switch (packer) {
-	case 0:
-		return addr + size;
-	case 1:
-		return (addr << 16) | ((addr + size - 4) & 0xFFFF);
-	case 2:
-		return ((addr + size - 2) << 16) | (addr & 0xFFFF);
-	case 3:
-	default:
-		return ((addr + size - 4) << 16) | (addr & 0xFFFF);
+		case 0:
+			return addr + size;
+		case 1:
+			return (addr << 16) | ((addr + size - 4) & 0xFFFF);
+		case 2:
+			return ((addr + size - 2) << 16) | (addr & 0xFFFF);
+		case 3:
+		default:
+			return ((addr + size - 4) << 16) | (addr & 0xFFFF);
 	}
 }
 
 static int sh_examine_monitor_load_sect(struct target *target, uint32_t addr,
-					const uint8_t *data, uint32_t size)
+	const uint8_t *data, uint32_t size)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
@@ -378,8 +377,7 @@ static int sh_examine_monitor_load_sect(struct target *target, uint32_t addr,
 	if (ret != ERROR_OK)
 		return ret;
 
-	LOG_TARGET_DEBUG(target, "loaded size=%" PRIu32 ", ctrl=0x%08" PRIx32,
-			 size, ctrl);
+	LOG_TARGET_DEBUG(target, "loaded size=%" PRIu32 ", ctrl=0x%08" PRIx32, size, ctrl);
 
 	return 0;
 }
@@ -393,8 +391,7 @@ static int sh_examine_monitor_load(struct target *target)
 	fp = fopen(sh->opt.monitor, "rb");
 	if (!fp) {
 		ret = errno;
-		LOG_TARGET_ERROR(target, "unable to open monitor binary, %s",
-				 strerror(ret));
+		LOG_TARGET_ERROR(target, "unable to open monitor binary, %s", strerror(ret));
 
 		return ERROR_FAIL;
 	}
@@ -417,8 +414,10 @@ static int sh_examine_monitor_load(struct target *target)
 		const uint32_t sect_size = be_to_h_u32(&hdr[4]);
 
 		LOG_TARGET_DEBUG(target,
-				 "section %d addr=%08" PRIx32 ", size=%" PRIu32,
-				 sect_id, sect_addr, sect_size);
+			"section %d addr=%08" PRIx32 ", size=%" PRIu32,
+			sect_id,
+			sect_addr,
+			sect_size);
 
 		/* Sanity check for invalid header */
 		if (sect_size > monitor_size - 8) {
@@ -438,8 +437,7 @@ static int sh_examine_monitor_load(struct target *target)
 			break;
 		}
 
-		ret = sh_examine_monitor_load_sect(target, sect_addr, buf,
-						   sect_size);
+		ret = sh_examine_monitor_load_sect(target, sect_addr, buf, sect_size);
 		if (ret != ERROR_OK) {
 			ret = ERROR_FAIL;
 			free(buf);
@@ -449,7 +447,7 @@ static int sh_examine_monitor_load(struct target *target)
 		free(buf);
 
 		if (ftell(fp) >= monitor_size)
-			break; /* No more sections */
+			break;	/* No more sections */
 
 		sect_id++;
 	}
@@ -490,9 +488,11 @@ static int sh_examine(struct target *target)
 	uint32_t idcode;
 	int ret;
 
-	LOG_TARGET_DEBUG(target, "fam=%" PRIu32 ",ldr=%" PRIu32 ",apk=%" PRIu32,
-			 sh->opt.ase_boot.family, sh->opt.ase_boot.loader,
-			 sh->opt.ase_boot.packer);
+	LOG_TARGET_DEBUG(target,
+		"fam=%" PRIu32 ",ldr=%" PRIu32 ",apk=%" PRIu32,
+		sh->opt.ase_boot.family,
+		sh->opt.ase_boot.loader,
+		sh->opt.ase_boot.packer);
 
 	ret = sh_udi_idcode(&sh->udi, &idcode);
 	if (ret != ERROR_OK)
@@ -555,36 +555,36 @@ static int sh_halt_break_sequence(struct target *target)
 	uint32_t ase_break = sh->opt.ase_break;
 
 	switch (ase_break) {
-	case 0: {
-		return sh_udi_break(&sh->udi);
-	}
+		case 0: {
+			return sh_udi_break(&sh->udi);
+		}
 
-	case 1: {
-		ret = sh_udi_recover(&sh->udi);
-		if (ret != ERROR_OK)
-			return ret;
+		case 1: {
+			ret = sh_udi_recover(&sh->udi);
+			if (ret != ERROR_OK)
+				return ret;
 
-		return sh_udi_break(&sh->udi);
-	}
+			return sh_udi_break(&sh->udi);
+		}
 
-	case 4: {
-		ret = sh_udi_break(&sh->udi);
-		if (ret != ERROR_OK)
-			return ret;
+		case 4: {
+			ret = sh_udi_break(&sh->udi);
+			if (ret != ERROR_OK)
+				return ret;
 
-		return sh_udi_reset_negate(&sh->udi);
-	}
+			return sh_udi_reset_negate(&sh->udi);
+		}
 
-	case 2:
-	case 3:
-	case 5:
-	default: {
-		ret = sh_udi_reset_negate(&sh->udi);
-		if (ret != ERROR_OK)
-			return ret;
+		case 2:
+		case 3:
+		case 5:
+		default: {
+			ret = sh_udi_reset_negate(&sh->udi);
+			if (ret != ERROR_OK)
+				return ret;
 
-		return sh_udi_break(&sh->udi);
-	}
+			return sh_udi_break(&sh->udi);
+		}
 	}
 
 	return 0;
@@ -607,22 +607,28 @@ static int sh_halt(struct target *target)
 	return sh_mon_break_check(target, NULL, sh->timeout_ms);
 }
 
-static int sh_resume(struct target *target, bool current, target_addr_t address,
-		     bool handle_breakpoints, bool debug_execution)
+static int sh_resume(struct target *target,
+	bool current,
+	target_addr_t address,
+	bool handle_breakpoints,
+	bool debug_execution)
 {
 	/* TODO: Implement this properly */
 	return sh_mon_go(target);
 }
 
-static int sh_write_memory(struct target *target, target_addr_t address,
-			   uint32_t size, uint32_t count, const uint8_t *buffer)
+static int sh_write_memory(struct target *target,
+	target_addr_t address,
+	uint32_t size,
+	uint32_t count,
+	const uint8_t *buffer)
 {
 	int ret;
 
 	LOG_TARGET_DEBUG(target,
-			 "memory write addr=0x%08" TARGET_PRIxADDR
-			 ", count=%" PRIu32,
-			 address, count);
+		"memory write addr=0x%08" TARGET_PRIxADDR ", count=%" PRIu32,
+		address,
+		count);
 
 	if (target->state != TARGET_HALTED)
 		return ERROR_TARGET_NOT_HALTED;
@@ -646,15 +652,18 @@ static int sh_write_memory(struct target *target, target_addr_t address,
 	return 0;
 }
 
-static int sh_read_memory(struct target *target, target_addr_t address,
-			  uint32_t size, uint32_t count, uint8_t *buffer)
+static int sh_read_memory(struct target *target,
+	target_addr_t address,
+	uint32_t size,
+	uint32_t count,
+	uint8_t *buffer)
 {
 	int ret;
 
 	LOG_TARGET_DEBUG(target,
-			 "memory read addr=0x%08" TARGET_PRIxADDR
-			 ", count=%" PRIu32,
-			 address, count);
+		"memory read addr=0x%08" TARGET_PRIxADDR ", count=%" PRIu32,
+		address,
+		count);
 
 	if (target->state != TARGET_HALTED)
 		return ERROR_TARGET_NOT_HALTED;
@@ -678,26 +687,22 @@ static int sh_read_memory(struct target *target, target_addr_t address,
 	return 0;
 }
 
-static int sh_add_breakpoint(struct target *target,
-			     struct breakpoint *breakpoint)
+static int sh_add_breakpoint(struct target *target, struct breakpoint *breakpoint)
 {
 	return 0;
 }
 
-static int sh_add_watchpoint(struct target *target,
-			     struct watchpoint *watchpoint)
+static int sh_add_watchpoint(struct target *target, struct watchpoint *watchpoint)
 {
 	return 0;
 }
 
-static int sh_remove_breakpoint(struct target *target,
-				struct breakpoint *breakpoint)
+static int sh_remove_breakpoint(struct target *target, struct breakpoint *breakpoint)
 {
 	return 0;
 }
 
-static int sh_remove_watchpoint(struct target *target,
-				struct watchpoint *watchpoint)
+static int sh_remove_watchpoint(struct target *target, struct watchpoint *watchpoint)
 {
 	return 0;
 }
@@ -709,9 +714,10 @@ static const char *sh_get_gdb_arch(const struct target *target)
 	return sh_reg_model_list[sh->opt.reg_model];
 }
 
-static int sh_get_gdb_reg_list(struct target *target, struct reg ***reg_list,
-			       int *reg_list_size,
-			       enum target_register_class reg_class)
+static int sh_get_gdb_reg_list(struct target *target,
+	struct reg ***reg_list,
+	int *reg_list_size,
+	enum target_register_class reg_class)
 {
 	struct sh_info *sh = target_to_sh(target);
 
