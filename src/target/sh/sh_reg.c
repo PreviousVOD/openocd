@@ -876,3 +876,35 @@ int sh_reg_build_gdb_list_general(struct target *target, struct reg ***reg_list,
 
 	return 0;
 }
+
+int sh_reg_set_pc(struct target *target, uint32_t pc)
+{
+	struct sh_info *sh = target_to_sh(target);
+	struct reg *reg_pc = register_get_by_name(sh->reg_cache, "pc", false);
+
+	if (!reg_pc)
+		return ERROR_FAIL;
+
+	uint8_t buf[4];
+	buf_set_u32(buf, 0, 32, pc);
+
+	return sh_reg_set(reg_pc, buf);
+}
+
+int sh_reg_get_pc(struct target *target, uint32_t *pc)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+	struct reg *reg_pc = register_get_by_name(sh->reg_cache, "pc", false);
+
+	if (!reg_pc)
+		return ERROR_FAIL;
+
+	ret = sh_reg_get(reg_pc);
+	if (ret != ERROR_OK)
+		return ret;
+
+	*pc = buf_get_u32(reg_pc->value, 0, 32);
+
+	return 0;
+}

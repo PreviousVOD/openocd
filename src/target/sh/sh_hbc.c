@@ -20,7 +20,7 @@ int sh_hbc_remove_breakpoint(struct target *target, struct breakpoint *breakpoin
 	return 0;
 }
 
-int sh_hbc_remove_watchpoint(struct target *target, struct breakpoint *breakpoint)
+int sh_hbc_remove_watchpoint(struct target *target, struct watchpoint *watchpoint)
 {
 	return 0;
 }
