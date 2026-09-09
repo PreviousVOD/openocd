@@ -442,7 +442,7 @@ static int sh_reg_get_indirect(struct reg *reg)
 
 	LOG_TARGET_DEBUG(target, "indirect reg read, %" PRIu32, ri->index_gdb);
 
-	uint32_t value[2];
+	uint32_t value[2] = {0};
 	if (!acc)
 		return ERROR_FAIL;
 
@@ -631,6 +631,9 @@ int sh_reg_set_banked(struct reg *reg, uint8_t *buf)
 		 *
 		 * TODO: reset only banked register cache.
 		 */
+
+		if (value >= sh->opt.reg_banks)
+			return ERROR_FAIL;
 
 		sh_reg_invalidate_banked(target);
 	}

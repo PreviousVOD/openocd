@@ -183,6 +183,29 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 		return JIM_OK;
 	}
 
+	if (!strcmp(arg, "-rbank")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc == 0) {
+			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
+				"-rbank ?0/1/2...?");
+
+			return JIM_ERR;
+		}
+
+		e = jim_getopt_wide(goi, &val_num);
+		if (e != JIM_OK)
+			return e;
+
+		sh->opt.reg_banks = val_num;
+
+		LOG_TARGET_DEBUG(target, "reg banks=%" PRIu32, sh->opt.reg_banks);
+
+		return JIM_OK;
+	}
+
 	if (!strcmp(arg, "-boot")) {
 		e = jim_getopt_string(goi, &arg, NULL);
 		if (e != JIM_OK)
@@ -524,6 +547,9 @@ static int sh_examine(struct target *target)
 		return ret;
 
 	LOG_TARGET_INFO(target, "Monitor version: 0x%08" PRIx32, version);
+
+	if (target->state == TARGET_UNKNOWN)
+		target->debug_reason = DBG_REASON_DBGRQ;
 
 	target->state = TARGET_HALTED;
 
