@@ -7,5 +7,7 @@
 
 int sh_hbc_add_breakpoint(struct target *target, struct breakpoint *breakpoint);
 int sh_hbc_add_watchpoint(struct target *target, struct watchpoint *watchpoint);
+int sh_hbc_remove_breakpoint(struct target *target, struct breakpoint *breakpoint);
+int sh_hbc_remove_watchpoint(struct target *target, struct watchpoint *watchpoint);
 
 #endif	/* OPENOCD_TARGET_SH_SH_HBC_H */

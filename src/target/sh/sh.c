@@ -630,7 +630,14 @@ static int sh_halt(struct target *target)
 	if (ret != ERROR_OK)
 		return ret;
 
-	return sh_mon_break_check(target, NULL, sh->timeout_ms);
+	ret = sh_mon_break_check(target, NULL, sh->timeout_ms);
+	if (ret != ERROR_OK)
+		return ret;
+
+	target->state = TARGET_HALTED;
+	target->debug_reason = DBG_REASON_DBGRQ;
+
+	return target_call_event_callbacks(target, TARGET_EVENT_HALTED);
 }
 
 static int sh_resume(struct target *target,
@@ -639,8 +646,54 @@ static int sh_resume(struct target *target,
 	bool handle_breakpoints,
 	bool debug_execution)
 {
-	/* TODO: Implement this properly */
-	return sh_mon_go(target);
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
+	enum target_state next_state;
+	enum target_event next_event;
+
+	if (!current)
+		sh_reg_set_pc(target, (uint32_t)address);
+
+	if (handle_breakpoints) {
+		/* TODO: Handle breakpoints */
+	}
+
+	if (debug_execution) {
+		/* TODO: Handle flash algorithms (not now) */
+		next_state = TARGET_DEBUG_RUNNING;
+		next_event= TARGET_EVENT_DEBUG_RESUMED;
+	} else {
+		next_state = TARGET_RUNNING;
+		next_event = TARGET_EVENT_RESUMED;
+	}
+
+	ret = sh_mon_go(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	register_cache_invalidate(sh->reg_cache);
+
+	target->state = next_state;
+	target->debug_reason = DBG_REASON_NOTHALTED;
+
+	return target_call_event_callbacks(target, next_event);
+}
+
+static int sh_arch_state(struct target *target)
+{
+	int ret;
+
+	uint32_t pc;
+	if (target->state == TARGET_HALTED) {
+		ret = sh_reg_get_pc(target, &pc);
+		if (ret != ERROR_OK)
+			return ret;
+	}
+
+	LOG_USER("target halted: %s, pc: 0x%08" PRIx32, debug_reason_name(target), pc);
+
+	return 0;
 }
 
 static int sh_write_memory(struct target *target,
@@ -771,6 +824,7 @@ struct target_type sh_target = {
 
 	.halt = sh_halt,
 	.resume = sh_resume,
+	.arch_state = sh_arch_state,
 
 	.write_memory = sh_write_memory,
 	.read_memory = sh_read_memory,
