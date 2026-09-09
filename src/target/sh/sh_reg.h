@@ -4,5 +4,8 @@
 #define OPENOCD_TARGET_SH_SH_REG_H
 
 int sh_reg_setup_cache(struct target *target);
+int sh_reg_build_gdb_list_all(struct target *target, struct reg ***reg_list, int *reg_list_size);
+int sh_reg_build_gdb_list_general(struct target *target, struct reg ***reg_list,
+	int *reg_list_size);
 
 #endif	/* OPENOCD_TARGET_SH_SH_REG_H */

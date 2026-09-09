@@ -10,37 +10,62 @@
 
 #define SH_REG_ACC_SEQ_LEN 16
 
-#define SH_REG_GROUP_ENTRY(x) {.regs = x, .len = ARRAY_SIZE(x)}
-#define SH_REG_MODEL_ENTRY(x) {.groups = x, .len = ARRAY_SIZE(x)}
-#define SH_REG_DIRECT_ENTRY(n, t, gdb, mon)             \
+#define SH_REG_GROUP_ENTRY(x)                   \
+	{                                       \
+		.regs = x,                      \
+		.regs_len = ARRAY_SIZE(x)       \
+	}
+
+#define SH_REG_MODEL_ENTRY(x)                   \
+	{                                       \
+		.groups = x,                    \
+		.groups_len = ARRAY_SIZE(x)     \
+	}
+
+#define SH_REG_DIRECT_ENTRY(n, c, t, gdb, mon)          \
 	{                                               \
 		.name = n,                              \
-		.type = t,                              \
+		.class = REG_CLASS_ ## c,               \
+		.type = REG_TYPE_ ## t,                 \
 		.index_gdb = gdb,                       \
 		.acc_type = SH_REG_ACC_TYPE_DIRECT,     \
 		.acc.direct = mon,                      \
 	}
-#define SH_REG_INDIRECT_ENTRY(n, t, gdb, inf)           \
+#define SH_REG_INDIRECT_ENTRY(n, c, t, gdb, inf)        \
 	{                                               \
 		.name = n,                              \
-		.type = t,                              \
+		.class = REG_CLASS_ ## c,               \
+		.type = REG_TYPE_ ## t,                 \
 		.index_gdb = gdb,                       \
 		.acc_type = SH_REG_ACC_TYPE_INDIRECT,   \
 		.acc.indirect = inf,                    \
 	}
-#define SH_REG_BANKED_ENTRY(n, t, gdb, idx)             \
+#define SH_REG_BANKED_ENTRY(n, c, t, gdb, idx)          \
 	{                                               \
 		.name = n,                              \
-		.type = t,                              \
+		.class = REG_CLASS_ ## c,               \
+		.type = REG_TYPE_ ## t,                 \
 		.index_gdb = gdb,                       \
 		.acc_type = SH_REG_ACC_TYPE_BANKED,     \
 		.acc.banked = idx,                      \
+	}
+
+#define SH_REG_MAPPED_ENTRY(n, c, t, gdb, adr, sz)      \
+	{                                               \
+		.name = n,                              \
+		.class = REG_CLASS_ ## c,               \
+		.type = REG_TYPE_ ## t,                 \
+		.index_gdb = gdb,                       \
+		.acc_type = SH_REG_ACC_TYPE_MAPPED,     \
+		.acc.mapped.addr = adr,                 \
+		.acc.mapped.size = sz,                  \
 	}
 
 enum sh_reg_acc_type {
 	SH_REG_ACC_TYPE_DIRECT,
 	SH_REG_ACC_TYPE_INDIRECT,
 	SH_REG_ACC_TYPE_BANKED,
+	SH_REG_ACC_TYPE_MAPPED,
 	SH_REG_ACC_TYPE_SPECIAL,
 };
 
@@ -50,6 +75,11 @@ struct sh_reg_acc_indirect_info {
 
 	uint32_t wr_len;
 	uint16_t wr_seq[SH_REG_ACC_SEQ_LEN];
+};
+
+struct sh_reg_acc_mapped_info {
+	uint32_t addr;
+	uint8_t size;
 };
 
 struct sh_reg_acc_special_info {
@@ -65,6 +95,7 @@ struct sh_reg_acc_special_info {
 /* TODO: Mark float registers here. */
 struct sh_reg_info {
 	const char *name;
+	enum target_register_class class;
 	enum reg_type type;
 	int index_gdb;
 	enum sh_reg_acc_type acc_type;
@@ -72,18 +103,19 @@ struct sh_reg_info {
 		int direct;
 		const struct sh_reg_acc_indirect_info *indirect;
 		int banked;
+		struct sh_reg_acc_mapped_info mapped;
 		const struct sh_reg_acc_special_info *special;
 	} acc;
 };
 
 struct sh_reg_group_info {
 	const struct sh_reg_info *regs;
-	size_t len;
+	size_t regs_len;
 };
 
 struct sh_reg_model_info {
 	const struct sh_reg_group_info *groups;
-	size_t len;
+	size_t groups_len;
 };
 
 enum {
@@ -114,52 +146,105 @@ enum {
 	SH_MON_REG_IDX_INVALID = -1,
 };
 
+enum {
+	SH_BANKED_REG_IDX_R0 = 0,
+	SH_BANKED_REG_IDX_R1,
+	SH_BANKED_REG_IDX_R2,
+	SH_BANKED_REG_IDX_R3,
+	SH_BANKED_REG_IDX_R4,
+	SH_BANKED_REG_IDX_R5,
+	SH_BANKED_REG_IDX_R6,
+	SH_BANKED_REG_IDX_R7,
+	SH_BANKED_REG_IDX_R8,
+	SH_BANKED_REG_IDX_R9,
+	SH_BANKED_REG_IDX_R10,
+	SH_BANKED_REG_IDX_R11,
+	SH_BANKED_REG_IDX_R12,
+	SH_BANKED_REG_IDX_R13,
+	SH_BANKED_REG_IDX_R14,
+	SH_BANKED_REG_IDX_MACH,
+	SH_BANKED_REG_IDX_IVN,
+	SH_BANKED_REG_IDX_PR,
+	SH_BANKED_REG_IDX_GBR,
+	SH_BANKED_REG_IDX_MACL,
+	SH_BANKED_REG_IDX_BN = -1,
+};
+
 static const struct sh_reg_info sh_regs_gs[] = {
-	SH_REG_DIRECT_ENTRY("r0",       REG_TYPE_UINT32,        0,      SH_MON_REG_IDX_R0),
-	SH_REG_DIRECT_ENTRY("r1",       REG_TYPE_UINT32,        1,      SH_MON_REG_IDX_R1),
-	SH_REG_DIRECT_ENTRY("r2",       REG_TYPE_UINT32,        2,      SH_MON_REG_IDX_R2),
-	SH_REG_DIRECT_ENTRY("r3",       REG_TYPE_UINT32,        3,      SH_MON_REG_IDX_R3),
-	SH_REG_DIRECT_ENTRY("r4",       REG_TYPE_UINT32,        4,      SH_MON_REG_IDX_R4),
-	SH_REG_DIRECT_ENTRY("r5",       REG_TYPE_UINT32,        5,      SH_MON_REG_IDX_R5),
-	SH_REG_DIRECT_ENTRY("r6",       REG_TYPE_UINT32,        6,      SH_MON_REG_IDX_R6),
-	SH_REG_DIRECT_ENTRY("r7",       REG_TYPE_UINT32,        7,      SH_MON_REG_IDX_R7),
+	SH_REG_DIRECT_ENTRY("r0", GENERAL, UINT32, 0, SH_MON_REG_IDX_R0),
+	SH_REG_DIRECT_ENTRY("r1", GENERAL, UINT32, 1, SH_MON_REG_IDX_R1),
+	SH_REG_DIRECT_ENTRY("r2", GENERAL, UINT32, 2, SH_MON_REG_IDX_R2),
+	SH_REG_DIRECT_ENTRY("r3", GENERAL, UINT32, 3, SH_MON_REG_IDX_R3),
+	SH_REG_DIRECT_ENTRY("r4", GENERAL, UINT32, 4, SH_MON_REG_IDX_R4),
+	SH_REG_DIRECT_ENTRY("r5", GENERAL, UINT32, 5, SH_MON_REG_IDX_R5),
+	SH_REG_DIRECT_ENTRY("r6", GENERAL, UINT32, 6, SH_MON_REG_IDX_R6),
+	SH_REG_DIRECT_ENTRY("r7", GENERAL, UINT32, 7, SH_MON_REG_IDX_R7),
 };
 
 static const struct sh_reg_info sh_regs_sh2[] = {
-	SH_REG_DIRECT_ENTRY("r8",       REG_TYPE_UINT32,        8,      SH_MON_REG_IDX_R8),
-	SH_REG_DIRECT_ENTRY("r9",       REG_TYPE_UINT32,        9,      SH_MON_REG_IDX_R9),
-	SH_REG_DIRECT_ENTRY("r10",      REG_TYPE_UINT32,        10,     SH_MON_REG_IDX_R10),
-	SH_REG_DIRECT_ENTRY("r11",      REG_TYPE_UINT32,        11,     SH_MON_REG_IDX_R11),
-	SH_REG_DIRECT_ENTRY("r12",      REG_TYPE_UINT32,        12,     SH_MON_REG_IDX_R12),
-	SH_REG_DIRECT_ENTRY("r13",      REG_TYPE_UINT32,        13,     SH_MON_REG_IDX_R13),
-	SH_REG_DIRECT_ENTRY("r14",      REG_TYPE_UINT32,        14,     SH_MON_REG_IDX_R14),
-	SH_REG_DIRECT_ENTRY("r15",      REG_TYPE_UINT32,        15,     SH_MON_REG_IDX_R15),
-	SH_REG_DIRECT_ENTRY("pc",       REG_TYPE_UINT32,        16,     SH_MON_REG_IDX_PC),
-	SH_REG_DIRECT_ENTRY("sr",       REG_TYPE_UINT32,        22,     SH_MON_REG_IDX_SR),
-	SH_REG_DIRECT_ENTRY("gbr",      REG_TYPE_UINT32,        18,     SH_MON_REG_IDX_GBR),
-	SH_REG_DIRECT_ENTRY("vbr",      REG_TYPE_UINT32,        19,     SH_MON_REG_IDX_VBR),
-	SH_REG_DIRECT_ENTRY("mach",     REG_TYPE_UINT32,        20,     SH_MON_REG_IDX_MACH),
-	SH_REG_DIRECT_ENTRY("macl",     REG_TYPE_UINT32,        21,     SH_MON_REG_IDX_MACL),
-	SH_REG_DIRECT_ENTRY("pr",       REG_TYPE_UINT32,        17,     SH_MON_REG_IDX_PR),
+	SH_REG_DIRECT_ENTRY("r8",   GENERAL, UINT32, 8,  SH_MON_REG_IDX_R8),
+	SH_REG_DIRECT_ENTRY("r9",   GENERAL, UINT32, 9,  SH_MON_REG_IDX_R9),
+	SH_REG_DIRECT_ENTRY("r10",  GENERAL, UINT32, 10, SH_MON_REG_IDX_R10),
+	SH_REG_DIRECT_ENTRY("r11",  GENERAL, UINT32, 11, SH_MON_REG_IDX_R11),
+	SH_REG_DIRECT_ENTRY("r12",  GENERAL, UINT32, 12, SH_MON_REG_IDX_R12),
+	SH_REG_DIRECT_ENTRY("r13",  GENERAL, UINT32, 13, SH_MON_REG_IDX_R13),
+	SH_REG_DIRECT_ENTRY("r14",  GENERAL, UINT32, 14, SH_MON_REG_IDX_R14),
+	SH_REG_DIRECT_ENTRY("r15",  GENERAL, UINT32, 15, SH_MON_REG_IDX_R15),
+	SH_REG_DIRECT_ENTRY("pc",   GENERAL, UINT32, 16, SH_MON_REG_IDX_PC),
+	SH_REG_DIRECT_ENTRY("sr",   GENERAL, UINT32, 22, SH_MON_REG_IDX_SR),
+	SH_REG_DIRECT_ENTRY("gbr",  GENERAL, UINT32, 18, SH_MON_REG_IDX_GBR),
+	SH_REG_DIRECT_ENTRY("vbr",  GENERAL, UINT32, 19, SH_MON_REG_IDX_VBR),
+	SH_REG_DIRECT_ENTRY("mach", GENERAL, UINT32, 20, SH_MON_REG_IDX_MACH),
+	SH_REG_DIRECT_ENTRY("macl", GENERAL, UINT32, 21, SH_MON_REG_IDX_MACL),
+	SH_REG_DIRECT_ENTRY("pr",   GENERAL, UINT32, 17, SH_MON_REG_IDX_PR),
 };
 
 static const struct sh_reg_info sh_regs_sh2a[] = {
-	SH_REG_DIRECT_ENTRY("r8",	REG_TYPE_UINT32,	8,	SH_MON_REG_IDX_R8),
-	SH_REG_DIRECT_ENTRY("r9",	REG_TYPE_UINT32,	9,	SH_MON_REG_IDX_R9),
-	SH_REG_DIRECT_ENTRY("r10",	REG_TYPE_UINT32,	10,	SH_MON_REG_IDX_R10),
-	SH_REG_DIRECT_ENTRY("r11",	REG_TYPE_UINT32,	11,	SH_MON_REG_IDX_R11),
-	SH_REG_DIRECT_ENTRY("r12",	REG_TYPE_UINT32,	12,	SH_MON_REG_IDX_R12),
-	SH_REG_DIRECT_ENTRY("r13",	REG_TYPE_UINT32,	13,	SH_MON_REG_IDX_R13),
-	SH_REG_DIRECT_ENTRY("r14",	REG_TYPE_UINT32,	14,	SH_MON_REG_IDX_R14),
-	SH_REG_DIRECT_ENTRY("r15",	REG_TYPE_UINT32,	15,	SH_MON_REG_IDX_R15),
-	SH_REG_DIRECT_ENTRY("pc",	REG_TYPE_UINT32,	16,	SH_MON_REG_IDX_PC),
-	SH_REG_DIRECT_ENTRY("pr",	REG_TYPE_UINT32,	17,	SH_MON_REG_IDX_PR),
-	SH_REG_DIRECT_ENTRY("gbr",	REG_TYPE_UINT32,	18,	SH_MON_REG_IDX_GBR),
-	SH_REG_DIRECT_ENTRY("vbr",	REG_TYPE_UINT32,	19,	SH_MON_REG_IDX_VBR),
-	SH_REG_DIRECT_ENTRY("mach",	REG_TYPE_UINT32,	20,	SH_MON_REG_IDX_MACH),
-	SH_REG_DIRECT_ENTRY("macl",	REG_TYPE_UINT32,	21,	SH_MON_REG_IDX_MACL),
-	SH_REG_DIRECT_ENTRY("sr",	REG_TYPE_UINT32,	22,	SH_MON_REG_IDX_SR),
-	SH_REG_DIRECT_ENTRY("tbr",	REG_TYPE_UINT32,	66,	SH_MON_REG_IDX_TBR),
+	SH_REG_DIRECT_ENTRY("r8",   GENERAL, UINT32, 8,  SH_MON_REG_IDX_R8),
+	SH_REG_DIRECT_ENTRY("r9",   GENERAL, UINT32, 9,  SH_MON_REG_IDX_R9),
+	SH_REG_DIRECT_ENTRY("r10",  GENERAL, UINT32, 10, SH_MON_REG_IDX_R10),
+	SH_REG_DIRECT_ENTRY("r11",  GENERAL, UINT32, 11, SH_MON_REG_IDX_R11),
+	SH_REG_DIRECT_ENTRY("r12",  GENERAL, UINT32, 12, SH_MON_REG_IDX_R12),
+	SH_REG_DIRECT_ENTRY("r13",  GENERAL, UINT32, 13, SH_MON_REG_IDX_R13),
+	SH_REG_DIRECT_ENTRY("r14",  GENERAL, UINT32, 14, SH_MON_REG_IDX_R14),
+	SH_REG_DIRECT_ENTRY("r15",  GENERAL, UINT32, 15, SH_MON_REG_IDX_R15),
+	SH_REG_DIRECT_ENTRY("pc",   GENERAL, UINT32, 16, SH_MON_REG_IDX_PC),
+	SH_REG_DIRECT_ENTRY("pr",   GENERAL, UINT32, 17, SH_MON_REG_IDX_PR),
+	SH_REG_DIRECT_ENTRY("gbr",  GENERAL, UINT32, 18, SH_MON_REG_IDX_GBR),
+	SH_REG_DIRECT_ENTRY("vbr",  GENERAL, UINT32, 19, SH_MON_REG_IDX_VBR),
+	SH_REG_DIRECT_ENTRY("mach", GENERAL, UINT32, 20, SH_MON_REG_IDX_MACH),
+	SH_REG_DIRECT_ENTRY("macl", GENERAL, UINT32, 21, SH_MON_REG_IDX_MACL),
+	SH_REG_DIRECT_ENTRY("sr",   GENERAL, UINT32, 22, SH_MON_REG_IDX_SR),
+	SH_REG_DIRECT_ENTRY("tbr",  ALL,     UINT32, 66, SH_MON_REG_IDX_TBR),
+};
+
+static const struct sh_reg_info sh_regs_sh2a_banked[] = {
+	SH_REG_BANKED_ENTRY("r0b",   ALL, UINT32, 43, SH_BANKED_REG_IDX_R0),
+	SH_REG_BANKED_ENTRY("r1b",   ALL, UINT32, 44, SH_BANKED_REG_IDX_R1),
+	SH_REG_BANKED_ENTRY("r2b",   ALL, UINT32, 45, SH_BANKED_REG_IDX_R2),
+	SH_REG_BANKED_ENTRY("r3b",   ALL, UINT32, 46, SH_BANKED_REG_IDX_R3),
+	SH_REG_BANKED_ENTRY("r4b",   ALL, UINT32, 47, SH_BANKED_REG_IDX_R4),
+	SH_REG_BANKED_ENTRY("r5b",   ALL, UINT32, 48, SH_BANKED_REG_IDX_R5),
+	SH_REG_BANKED_ENTRY("r6b",   ALL, UINT32, 49, SH_BANKED_REG_IDX_R6),
+	SH_REG_BANKED_ENTRY("r7b",   ALL, UINT32, 50, SH_BANKED_REG_IDX_R7),
+	SH_REG_BANKED_ENTRY("r8b",   ALL, UINT32, 51, SH_BANKED_REG_IDX_R8),
+	SH_REG_BANKED_ENTRY("r9b",   ALL, UINT32, 52, SH_BANKED_REG_IDX_R9),
+	SH_REG_BANKED_ENTRY("r10b",  ALL, UINT32, 53, SH_BANKED_REG_IDX_R10),
+	SH_REG_BANKED_ENTRY("r11b",  ALL, UINT32, 54, SH_BANKED_REG_IDX_R11),
+	SH_REG_BANKED_ENTRY("r12b",  ALL, UINT32, 55, SH_BANKED_REG_IDX_R12),
+	SH_REG_BANKED_ENTRY("r13b",  ALL, UINT32, 56, SH_BANKED_REG_IDX_R13),
+	SH_REG_BANKED_ENTRY("r14b",  ALL, UINT32, 57, SH_BANKED_REG_IDX_R14),
+	SH_REG_BANKED_ENTRY("machb", ALL, UINT32, 58, SH_BANKED_REG_IDX_MACH),
+	SH_REG_BANKED_ENTRY("ivnb",  ALL, UINT32, 59, SH_BANKED_REG_IDX_IVN),
+	SH_REG_BANKED_ENTRY("prb",   ALL, UINT32, 60, SH_BANKED_REG_IDX_PR),
+	SH_REG_BANKED_ENTRY("gbrb",  ALL, UINT32, 61, SH_BANKED_REG_IDX_GBR),
+	SH_REG_BANKED_ENTRY("maclb", ALL, UINT32, 62, SH_BANKED_REG_IDX_MACL),
+	SH_REG_BANKED_ENTRY("bn",    ALL, UINT32, 63, SH_BANKED_REG_IDX_BN),
+};
+
+static const struct sh_reg_info sh_regs_sh2a_bc[] = {
+	SH_REG_MAPPED_ENTRY("ibcr", ALL, UINT32, 64, 0xFFFE080C, 2),
+	SH_REG_MAPPED_ENTRY("ibnr", ALL, UINT32, 65, 0xFFFE080E, 2),
 };
 
 static const struct sh_reg_acc_indirect_info sh_regs_acc_fs[] = {
@@ -170,8 +255,8 @@ static const struct sh_reg_acc_indirect_info sh_regs_acc_fs[] = {
 };
 
 static const struct sh_reg_info sh_regs_fs[] = {
-	SH_REG_INDIRECT_ENTRY("fpul", REG_TYPE_UINT32, 23, &sh_regs_acc_fs[0]),
-	SH_REG_INDIRECT_ENTRY("fpscr", REG_TYPE_UINT32, 24, &sh_regs_acc_fs[1]),
+	SH_REG_INDIRECT_ENTRY("fpul",   GENERAL,        UINT32, 23,     &sh_regs_acc_fs[0]),
+	SH_REG_INDIRECT_ENTRY("fpscr",  GENERAL,        UINT32, 24,     &sh_regs_acc_fs[1]),
 };
 
 static const struct sh_reg_acc_indirect_info sh_regs_acc_fg[] = {
@@ -195,22 +280,22 @@ static const struct sh_reg_acc_indirect_info sh_regs_acc_fg[] = {
 };
 
 static const struct sh_reg_info sh_regs_fg[] = {
-	SH_REG_INDIRECT_ENTRY("fr0",	REG_TYPE_IEEE_SINGLE,	25,	&sh_regs_acc_fg[0]),
-	SH_REG_INDIRECT_ENTRY("fr1",	REG_TYPE_IEEE_SINGLE,	26,	&sh_regs_acc_fg[1]),
-	SH_REG_INDIRECT_ENTRY("fr2",	REG_TYPE_IEEE_SINGLE,	27,	&sh_regs_acc_fg[2]),
-	SH_REG_INDIRECT_ENTRY("fr3",	REG_TYPE_IEEE_SINGLE,	28,	&sh_regs_acc_fg[3]),
-	SH_REG_INDIRECT_ENTRY("fr4",	REG_TYPE_IEEE_SINGLE,	29,	&sh_regs_acc_fg[4]),
-	SH_REG_INDIRECT_ENTRY("fr5",	REG_TYPE_IEEE_SINGLE,	30,	&sh_regs_acc_fg[5]),
-	SH_REG_INDIRECT_ENTRY("fr6",	REG_TYPE_IEEE_SINGLE,	31,	&sh_regs_acc_fg[6]),
-	SH_REG_INDIRECT_ENTRY("fr7",	REG_TYPE_IEEE_SINGLE,	32,	&sh_regs_acc_fg[7]),
-	SH_REG_INDIRECT_ENTRY("fr8",	REG_TYPE_IEEE_SINGLE,	33,	&sh_regs_acc_fg[8]),
-	SH_REG_INDIRECT_ENTRY("fr9",	REG_TYPE_IEEE_SINGLE,	34,	&sh_regs_acc_fg[9]),
-	SH_REG_INDIRECT_ENTRY("fr10",	REG_TYPE_IEEE_SINGLE,	35,	&sh_regs_acc_fg[10]),
-	SH_REG_INDIRECT_ENTRY("fr11",	REG_TYPE_IEEE_SINGLE,	36,	&sh_regs_acc_fg[11]),
-	SH_REG_INDIRECT_ENTRY("fr12",	REG_TYPE_IEEE_SINGLE,	37,	&sh_regs_acc_fg[12]),
-	SH_REG_INDIRECT_ENTRY("fr13",	REG_TYPE_IEEE_SINGLE,	38,	&sh_regs_acc_fg[13]),
-	SH_REG_INDIRECT_ENTRY("fr14",	REG_TYPE_IEEE_SINGLE,	39,	&sh_regs_acc_fg[14]),
-	SH_REG_INDIRECT_ENTRY("fr15",	REG_TYPE_IEEE_SINGLE,	40,	&sh_regs_acc_fg[15]),
+	SH_REG_INDIRECT_ENTRY("fr0",  ALL, IEEE_SINGLE, 25, &sh_regs_acc_fg[0]),
+	SH_REG_INDIRECT_ENTRY("fr1",  ALL, IEEE_SINGLE, 26, &sh_regs_acc_fg[1]),
+	SH_REG_INDIRECT_ENTRY("fr2",  ALL, IEEE_SINGLE, 27, &sh_regs_acc_fg[2]),
+	SH_REG_INDIRECT_ENTRY("fr3",  ALL, IEEE_SINGLE, 28, &sh_regs_acc_fg[3]),
+	SH_REG_INDIRECT_ENTRY("fr4",  ALL, IEEE_SINGLE, 29, &sh_regs_acc_fg[4]),
+	SH_REG_INDIRECT_ENTRY("fr5",  ALL, IEEE_SINGLE, 30, &sh_regs_acc_fg[5]),
+	SH_REG_INDIRECT_ENTRY("fr6",  ALL, IEEE_SINGLE, 31, &sh_regs_acc_fg[6]),
+	SH_REG_INDIRECT_ENTRY("fr7",  ALL, IEEE_SINGLE, 32, &sh_regs_acc_fg[7]),
+	SH_REG_INDIRECT_ENTRY("fr8",  ALL, IEEE_SINGLE, 33, &sh_regs_acc_fg[8]),
+	SH_REG_INDIRECT_ENTRY("fr9",  ALL, IEEE_SINGLE, 34, &sh_regs_acc_fg[9]),
+	SH_REG_INDIRECT_ENTRY("fr10", ALL, IEEE_SINGLE, 35, &sh_regs_acc_fg[10]),
+	SH_REG_INDIRECT_ENTRY("fr11", ALL, IEEE_SINGLE, 36, &sh_regs_acc_fg[11]),
+	SH_REG_INDIRECT_ENTRY("fr12", ALL, IEEE_SINGLE, 37, &sh_regs_acc_fg[12]),
+	SH_REG_INDIRECT_ENTRY("fr13", ALL, IEEE_SINGLE, 38, &sh_regs_acc_fg[13]),
+	SH_REG_INDIRECT_ENTRY("fr14", ALL, IEEE_SINGLE, 39, &sh_regs_acc_fg[14]),
+	SH_REG_INDIRECT_ENTRY("fr15", ALL, IEEE_SINGLE, 40, &sh_regs_acc_fg[15]),
 };
 
 static const struct sh_reg_group_info sh_reg_group_sh[] = {
@@ -223,12 +308,14 @@ static const struct sh_reg_group_info sh_reg_group_sh2a[] = {
 	SH_REG_GROUP_ENTRY(sh_regs_sh2a),
 	SH_REG_GROUP_ENTRY(sh_regs_fs),
 	SH_REG_GROUP_ENTRY(sh_regs_fg),
+	SH_REG_GROUP_ENTRY(sh_regs_sh2a_banked),
+	SH_REG_GROUP_ENTRY(sh_regs_sh2a_bc),
 };
 
 static const struct sh_reg_model_info sh_reg_models[] = {
-	[SH_REG_MODEL_SH]	= SH_REG_MODEL_ENTRY(sh_reg_group_sh),
-	[SH_REG_MODEL_SH2A]	= SH_REG_MODEL_ENTRY(sh_reg_group_sh2a),
-	[SH_REG_MODEL_INVALID]	= {},
+	[SH_REG_MODEL_SH]       = SH_REG_MODEL_ENTRY(sh_reg_group_sh),
+	[SH_REG_MODEL_SH2A]     = SH_REG_MODEL_ENTRY(sh_reg_group_sh2a),
+	[SH_REG_MODEL_INVALID]  = {},
 };
 
 static int sh_reg_get_count(struct target *target, uint32_t *count)
@@ -242,9 +329,9 @@ static int sh_reg_get_count(struct target *target, uint32_t *count)
 
 	const struct sh_reg_model_info *m = &sh_reg_models[model];
 
-	for (size_t i = 0; i < m->len; i++){
+	for (size_t i = 0; i < m->groups_len; i++){
 		const struct sh_reg_group_info *g = &m->groups[i];
-		for (size_t j = 0; j < g->len; j++){
+		for (size_t j = 0; j < g->regs_len; j++){
 			const struct sh_reg_info *r = &g->regs[j];
 			if (r->index_gdb > c)
 				c = r->index_gdb;
@@ -266,9 +353,9 @@ static const struct sh_reg_info *sh_reg_get_info(struct target *target, int inde
 
 	const struct sh_reg_model_info *m = &sh_reg_models[model];
 
-	for (size_t i = 0; i < m->len; i++){
+	for (size_t i = 0; i < m->groups_len; i++){
 		const struct sh_reg_group_info *g = &m->groups[i];
-		for (size_t j = 0; j < g->len; j++){
+		for (size_t j = 0; j < g->regs_len; j++){
 			const struct sh_reg_info *r = &g->regs[j];
 			if (r->index_gdb == index)
 				return r;
@@ -278,61 +365,41 @@ static const struct sh_reg_info *sh_reg_get_info(struct target *target, int inde
 	return NULL;
 }
 
-int sh_reg_get(struct reg *reg)
+static int sh_reg_type_to_size(struct target *target, enum reg_type type)
+{
+	switch (type) {
+		case REG_TYPE_INT16:
+		case REG_TYPE_UINT16:
+			return 16;
+
+		case REG_TYPE_INT32:
+		case REG_TYPE_UINT32:
+		case REG_TYPE_IEEE_SINGLE:
+			return 32;
+
+		case REG_TYPE_INT64:
+		case REG_TYPE_UINT64:
+		case REG_TYPE_IEEE_DOUBLE:
+			return 64;
+
+		default:
+			return 0;
+	}
+}
+
+static int sh_reg_get_direct(struct reg *reg)
 {
 	int ret;
 	struct sh_reg *r = reg->arch_info;
 	const struct sh_reg_info *ri = r->reg;
 	struct target *target = r->target;
 
-	if (target->state != TARGET_HALTED)
-		return ERROR_TARGET_NOT_HALTED;
+	LOG_TARGET_DEBUG(target, "direct reg read, %" PRIu32, ri->acc.direct);
 
-	uint32_t value;
-
-	switch (ri->acc_type){
-		case SH_REG_ACC_TYPE_DIRECT:
-		{
-			LOG_TARGET_DEBUG(target, "direct reg read, %" PRIu32, ri->acc.direct);
-
-			ret = sh_mon_read_core_reg(target, ri->acc.direct, &value);
-			if (ret != ERROR_OK)
-				return ret;
-			break;
-		}
-		case SH_REG_ACC_TYPE_INDIRECT:
-		{
-			const struct sh_reg_acc_indirect_info *acc = ri->acc.indirect;
-
-			LOG_TARGET_DEBUG(target, "indirect reg read, %" PRIu32, ri->index_gdb);
-
-			if (!acc)
-				return ERROR_FAIL;
-
-			if (acc->rd_len == 1){
-				ret = sh_mon_exec_insn(target, acc->rd_seq[0], 0, &value);
-				if (ret != ERROR_OK)
-					return ret;
-			} else {
-				/* TODO: Multi */
-				value = 0x5A5ADEAD;
-			}
-
-			break;
-		}
-		case SH_REG_ACC_TYPE_SPECIAL:
-		{
-			LOG_TARGET_DEBUG(target, "banked reg read, %" PRIu32, ri->index_gdb);
-
-			/* TODO: Add special register read */
-			value = 0xBBBBAAAA;
-
-			break;
-		}
-
-		default:
-			return ERROR_FAIL;
-	}
+	uint32_t value;	/* All direct registers are 32-bit */
+	ret = sh_mon_read_core_reg(target, ri->acc.direct, &value);
+	if (ret != ERROR_OK)
+		return ret;
 
 	buf_set_u32(reg->value, 0, 32, value);
 	reg->valid = true;
@@ -341,59 +408,233 @@ int sh_reg_get(struct reg *reg)
 	return 0;
 }
 
-int sh_reg_set(struct reg *reg, uint8_t *buf)
+static int sh_reg_set_direct(struct reg *reg, uint8_t *buf)
 {
 	int ret;
 	struct sh_reg *r = reg->arch_info;
 	const struct sh_reg_info *ri = r->reg;
 	struct target *target = r->target;
 
-	if (target->state != TARGET_HALTED)
-		return ERROR_TARGET_NOT_HALTED;
+	LOG_TARGET_DEBUG(target, "direct reg write, %" PRIu32, ri->acc.direct);
 
-	uint32_t value = buf_get_u32(buf, 0, 32);
+	/* All direct registers are 32-bits */
+	const uint32_t value = buf_get_u32(buf, 0, 32);
 
-	switch (ri->acc_type){
-		case SH_REG_ACC_TYPE_DIRECT:
-		{
-			LOG_TARGET_DEBUG(target, "direct reg write, %" PRIu32, ri->acc.direct);
+	ret = sh_mon_write_core_reg(target, ri->acc.direct, value);
+	if (ret != ERROR_OK)
+		return ret;
 
-			ret = sh_mon_write_core_reg(target, ri->acc.direct, value);
-			if (ret != ERROR_OK)
-				return ret;
+	memcpy(reg->value, buf, reg->size / 8);
+
+	reg->valid = true;
+	reg->dirty = false;
+
+	return 0;
+}
+
+static int sh_reg_get_indirect(struct reg *reg)
+{
+	int ret;
+	struct sh_reg *r = reg->arch_info;
+	const struct sh_reg_info *ri = r->reg;
+	struct target *target = r->target;
+	const struct sh_reg_acc_indirect_info *acc = ri->acc.indirect;
+
+	LOG_TARGET_DEBUG(target, "indirect reg read, %" PRIu32, ri->index_gdb);
+
+	uint32_t value[2];
+	if (!acc)
+		return ERROR_FAIL;
+
+	if (acc->rd_len == 1){
+		ret = sh_mon_exec_insn(target, acc->rd_seq[0], 0, &value[0]);
+		if (ret != ERROR_OK)
+			return ret;
+	} else {
+		/* TODO: Handle multi-instruction reads
+		 *
+		 * 64-bit registers cannot be accessed using a single instruction,
+		 * do twice with MSB first
+		 */
+	}
+
+	uint64_t value64 = ((uint64_t)value[0] << 32) | value[1];
+	switch (reg->size) {
+		case 32:
+			buf_set_u32(reg->value, 0, 32, value[0]);
 			break;
-		}
-		case SH_REG_ACC_TYPE_INDIRECT:
-		{
-			const struct sh_reg_acc_indirect_info *acc = ri->acc.indirect;
-
-			LOG_TARGET_DEBUG(target, "indirect reg write, %" PRIu32, ri->index_gdb);
-
-			if (!acc)
-				return ERROR_FAIL;
-
-			if (acc->wr_len == 1){
-				ret = sh_mon_exec_insn(target, acc->wr_seq[0], value,
-						NULL);
-				if (ret != ERROR_OK)
-					return ret;
-			} else {
-				/* TODO: Multi */
-			}
-
+		case 64:
+			buf_set_u64(reg->value, 0, 64, value64);
 			break;
-		}
-		case SH_REG_ACC_TYPE_SPECIAL:
-		{
-			LOG_TARGET_DEBUG(target, "banked reg write, %" PRIu32, ri->index_gdb);
-			/* TODO: Add banked register write */
+	}
 
+	reg->valid = true;
+	reg->dirty = false;
+
+	return 0;
+}
+
+static int sh_reg_set_indirect(struct reg *reg, uint8_t *buf)
+{
+	int ret;
+	struct sh_reg *r = reg->arch_info;
+	const struct sh_reg_info *ri = r->reg;
+	struct target *target = r->target;
+	const struct sh_reg_acc_indirect_info *acc = ri->acc.indirect;
+
+	uint64_t value64;
+	uint32_t value[2];
+	switch (reg->size) {
+		case 32:
+			value[0] = buf_get_u32(buf, 0, 32);
 			break;
-		}
+
+		case 64:
+			value64 = buf_get_u64(buf, 0, 64);
+			value[0] = value64 >> 32;
+			value[1] = value64 & 0xFFFFFFFFU;
+			break;
 
 		default:
 			return ERROR_FAIL;
 	}
+
+	if (!acc)
+		return ERROR_FAIL;
+
+	if (acc->wr_len == 1){
+		ret = sh_mon_exec_insn(target, acc->wr_seq[0], value[0], NULL);
+		if (ret != ERROR_OK)
+			return ret;
+	} else {
+		/* TODO: Handle multi-instruction writes
+		 *
+		 * 64-bit registers cannot be accessed using a single instruction,
+		 * do twice with MSB first
+		 */
+	}
+
+	/* So we don't need to switch case again */
+	memcpy(reg->value, buf, reg->size / 8);
+
+	reg->valid = true;
+	reg->dirty = false;
+
+	return 0;
+}
+
+static int sh_reg_get_banked(struct reg *reg)
+{
+	int ret;
+	struct sh_reg *r = reg->arch_info;
+	const struct sh_reg_info *ri = r->reg;
+	struct target *target = r->target;
+	struct sh_info *sh = target_to_sh(target);
+
+	LOG_TARGET_DEBUG(target, "banked reg read, %" PRIu32, ri->index_gdb);
+
+	struct reg *r_bn = register_get_by_name(sh->reg_cache, "bn", false);
+	if (!r_bn)
+		return ERROR_FAIL;
+
+	if (reg != r_bn) {
+		/* Craft LDBANK instruction
+		 * mov.l @r4, r1 - ldbank @r1, r0 - mov.l r0, @r4
+		 */
+
+		const uint16_t inst[] = {0x6142, 0x41E5, 0x2402};
+		const uint32_t bn = buf_get_u32(r_bn->value, 0, 32);
+		const uint32_t ent = (bn << 7U) | (ri->acc.banked << 2U);
+
+		uint32_t value;	/* All banked registers are 32-bit */
+		ret = sh_mon_exec_seq(target, inst, ARRAY_SIZE(inst), ent, &value);
+		if (ret != ERROR_OK)
+			return ret;
+
+		buf_set_u32(reg->value, 0, 32, value);
+	}
+
+	reg->valid = true;
+	reg->dirty = false;
+
+	return 0;
+}
+
+static void sh_reg_invalidate_banked(struct target *target)
+{
+	struct sh_info *sh = target_to_sh(target);
+	struct reg_cache *cache = sh->reg_cache;
+
+	/* Copied from register_cache_invalidate() but with additional check */
+	for (unsigned int n = 0; n < cache->num_regs; n++) {
+		struct reg *reg = &cache->reg_list[n];
+		struct sh_reg *r = reg->arch_info;
+
+		if (!reg->exist)
+			continue;
+
+		if (r->reg->acc_type != SH_REG_ACC_TYPE_BANKED)
+			continue;
+
+		reg->valid = false;
+		reg->dirty = false;
+	}
+}
+
+int sh_reg_set_banked(struct reg *reg, uint8_t *buf)
+{
+	int ret;
+	struct sh_reg *r = reg->arch_info;
+	const struct sh_reg_info *ri = r->reg;
+	struct target *target = r->target;
+	struct sh_info *sh = target_to_sh(target);
+
+	LOG_TARGET_DEBUG(target, "banked reg write, %" PRIu32, ri->index_gdb);
+
+	struct reg *r_bn = register_get_by_name(sh->reg_cache, "bn", false);
+	if (!r_bn)
+		return ERROR_FAIL;
+
+	/* All banked registers are 32bit */
+	const uint32_t value = buf_get_u32(buf, 0, 32);
+
+	if (reg != r_bn) {
+		/* STBANK requires writting both control word and data payload,
+		 * therefore it does not fit in the 32bit data register.
+		 * Here we do things into two parts at a cost of being not atomic:
+		 *
+		 * 1: Pack the upper 16bit of the register into high 16bit of the control word,
+		 * then do a STBANK to higher part of the register.
+		 * 2: Do the same to lower 16bit of the register.
+		 */
+
+		/* First part: register H */
+		const uint16_t inst_h[] = {0x6142, 0x621D, 0x42E5, 0x210D, 0x6019, 0x42E1};
+		const uint16_t inst_l[] = {0x6142, 0x621D, 0x42E5, 0x6009, 0x210D, 0x6013, 0x42E1};
+		const uint32_t bn = buf_get_u32(r_bn->value, 0, 32);
+		const uint32_t ent_h = (bn << 7U) | (ri->acc.banked << 2U) | (value & 0xFFFF0000U);
+		const uint32_t ent_l = (bn << 7U) | (ri->acc.banked << 2U) | (value << 16U);
+
+		ret = sh_mon_exec_seq(target, inst_h, ARRAY_SIZE(inst_h), ent_h, NULL);
+		if (ret != ERROR_OK)
+			return ret;
+
+		ret = sh_mon_exec_seq(target, inst_l, ARRAY_SIZE(inst_l), ent_l, NULL);
+		if (ret != ERROR_OK)
+			return ret;
+	} else {
+		/* Trick here:
+		 * Register BN(63) is an un-named register which is operated
+		 * by GDB to perform banked register operations.
+		 *
+		 * Invalidate all banked registers if BN has changed
+		 *
+		 * TODO: reset only banked register cache.
+		 */
+
+		sh_reg_invalidate_banked(target);
+	}
+
 
 	buf_set_u32(reg->value, 0, 32, value);
 
@@ -401,12 +642,121 @@ int sh_reg_set(struct reg *reg, uint8_t *buf)
 	reg->dirty = false;
 
 	return 0;
+}
+
+static int sh_reg_get_mapped(struct reg *reg)
+{
+	int ret;
+	struct sh_reg *r = reg->arch_info;
+	const struct sh_reg_info *ri = r->reg;
+	struct target *target = r->target;
+	const struct sh_reg_acc_mapped_info *mi = &ri->acc.mapped;
+
+	LOG_TARGET_DEBUG(target, "memory mapped reg read, %" PRIu32, ri->index_gdb);
+
+	uint32_t value;
+	ret = sh_mon_read_memory(target, mi->addr, mi->size, &value);
+	if (ret != ERROR_OK)
+		return ret;
+
+	switch (reg->size) {
+		case 16:
+		case 32:
+			buf_set_u32(reg->value, 0, 32, value);
+			break;
+	}
+
+	reg->valid = true;
+	reg->dirty = false;
+
+	return 0;
+}
+
+int sh_reg_get(struct reg *reg)
+{
+	struct sh_reg *r = reg->arch_info;
+	const struct sh_reg_info *ri = r->reg;
+	struct target *target = r->target;
+
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+
+	switch (ri->acc_type){
+		case SH_REG_ACC_TYPE_DIRECT:
+			return sh_reg_get_direct(reg);
+
+		case SH_REG_ACC_TYPE_INDIRECT:
+			return sh_reg_get_indirect(reg);
+
+		case SH_REG_ACC_TYPE_BANKED:
+			return sh_reg_get_banked(reg);
+
+		case SH_REG_ACC_TYPE_MAPPED:
+			return sh_reg_get_mapped(reg);
+
+		case SH_REG_ACC_TYPE_SPECIAL:
+		default:
+			return ERROR_FAIL;
+	}
+}
+
+int sh_reg_set(struct reg *reg, uint8_t *buf)
+{
+	struct sh_reg *r = reg->arch_info;
+	const struct sh_reg_info *ri = r->reg;
+	struct target *target = r->target;
+
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+
+	switch (ri->acc_type){
+		case SH_REG_ACC_TYPE_DIRECT:
+			return sh_reg_set_direct(reg, buf);
+
+		case SH_REG_ACC_TYPE_INDIRECT:
+			return sh_reg_set_indirect(reg, buf);
+
+		case SH_REG_ACC_TYPE_BANKED:
+			return sh_reg_set_banked(reg, buf);
+
+		case SH_REG_ACC_TYPE_SPECIAL:
+		default:
+			return ERROR_FAIL;
+	}
 }
 
 static struct reg_arch_type sh_reg_type = {
 	.get = sh_reg_get,
 	.set = sh_reg_set,
 };
+
+static int sh_reg_build_arch_list(struct target *target)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
+	ret = sh_reg_get_count(target, &sh->arch_reg_len);
+	if (ret != ERROR_OK)
+		return ret;
+
+	sh->arch_reg = calloc(sh->arch_reg_len, sizeof(struct sh_reg));
+	if (!sh->arch_reg)
+		return ERROR_FAIL;
+
+	/* Populate arch_reg list with const structures, ordered by GDB index */
+	for (uint32_t i = 0; i < sh->arch_reg_len; i++) {
+		const struct sh_reg_info *ri = sh_reg_get_info(target, i);
+		struct sh_reg *r = &sh->arch_reg[i];
+
+		r->target = target;
+		if (ri){
+			r->data_type.type = ri->type;
+			r->reg = ri;
+		}
+	}
+
+	return 0;
+}
 
 int sh_reg_setup_cache(struct target *target)
 {
@@ -418,64 +768,37 @@ int sh_reg_setup_cache(struct target *target)
 	struct reg_cache **p_cache =
 		register_get_last_cache_p(&target->reg_cache);
 
+	ret = sh_reg_build_arch_list(target);
+	if (ret != ERROR_OK)
+		return ret;
+
 	struct reg_cache *cache = calloc(1, sizeof(*cache));
 	if (!cache)
 		return ERROR_FAIL;
 
 	cache->name = "sh registers";
+	cache->num_regs = sh->arch_reg_len;
 
-	uint32_t arch_reg_count = 0;
-	ret = sh_reg_get_count(target, &arch_reg_count);
-	if (ret != ERROR_OK){
-		free(cache);
-		return ret;
-	}
-
-	struct sh_reg *arch_reg_list =
-		calloc(arch_reg_count, sizeof(struct sh_reg));
-	if (!arch_reg_list){
-		free(cache);
-
-		return ERROR_FAIL;
-	}
-
-	cache->num_regs = arch_reg_count;
-	cache->reg_list = calloc(arch_reg_count, sizeof(struct reg));
+	cache->reg_list = calloc(sh->arch_reg_len, sizeof(struct reg));
 	if (!cache->reg_list){
-		free(arch_reg_list);
-		free(cache);
-
-		return ERROR_FAIL;
-	}
-
-	/* TODO: Total size will be wrong if we add double registers. */
-	uint8_t *reg_values = calloc(arch_reg_count, SH_REG_SIZE);
-	if (!reg_values){
-		free(arch_reg_list);
-		free(cache->reg_list);
 		free(cache);
 
 		return ERROR_FAIL;
 	}
 
 	for (unsigned int i = 0; i < cache->num_regs; i++){
-		const struct sh_reg_info *ri = sh_reg_get_info(target, i);
-		struct sh_reg *ar = &arch_reg_list[i];
+		struct sh_reg *ar = &sh->arch_reg[i];
+		const struct sh_reg_info *ri = ar->reg;
 		struct reg *r = &cache->reg_list[i];
-
-		ar->target = target;
-		ar->reg = ri;
 
 		if (ri == NULL)
 			r->exist = false;
 		else {
-			ar->data_type.type = ri->type;
-
 			r->name = ri->name;
 			r->number = ri->index_gdb;
 			r->size = sh_reg_type_to_size(target, ri->type);
 			r->reg_data_type = &ar->data_type;
-			r->value = &reg_values[i * 4];
+			r->value = ar->value;
 			r->exist = true;
 			r->type = &sh_reg_type;
 			r->arch_info = ar;
@@ -485,15 +808,68 @@ int sh_reg_setup_cache(struct target *target)
 	}
 
 	sh->reg_cache = cache;
-	sh->reg_arch = arch_reg_list;
-	sh->reg_arch_len = arch_reg_count;
-
 	*p_cache = cache;
 
 	LOG_TARGET_DEBUG(target,
 		"reg cache cpu=%" PRIu32 ", count=%" PRIu32,
 		sh->opt.reg_model,
-		arch_reg_count);
+		sh->arch_reg_len);
+
+	return 0;
+}
+
+int sh_reg_build_gdb_list_all(struct target *target, struct reg ***reg_list, int *reg_list_size)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
+	uint32_t arch_size;
+	ret = sh_reg_get_count(target, &arch_size);
+	if (ret != ERROR_OK)
+		return ret;
+
+	*reg_list_size = arch_size;
+
+	*reg_list = malloc(arch_size * sizeof(struct reg *));
+	if (!*reg_list)
+		return ERROR_FAIL;
+
+	for (uint32_t i = 0; i < arch_size; i++)
+		(*reg_list)[i] = &sh->reg_cache->reg_list[i];
+
+	return 0;
+}
+
+int sh_reg_build_gdb_list_general(struct target *target, struct reg ***reg_list, int *reg_list_size)
+{
+	struct sh_info *sh = target_to_sh(target);
+
+	*reg_list = NULL;
+
+	int count = 0;
+	for (uint32_t i = 0; i < sh->arch_reg_len; i++) {
+		const struct sh_reg_info *ri = sh->arch_reg[i].reg;
+		if (ri == NULL)
+			continue;
+
+		if (ri->class != REG_CLASS_GENERAL)
+			continue;
+
+		count++;
+
+		struct reg **nrl = realloc(*reg_list, count * sizeof(struct reg *));
+		if (!nrl) {
+			if (*reg_list)
+				free(*reg_list);
+
+			return ERROR_FAIL;
+		}
+
+		*reg_list = nrl;
+		(*reg_list)[count - 1] = &sh->reg_cache->reg_list[i];
+	}
+
+	*reg_list_size = count;
 
 	return 0;
 }
