@@ -719,17 +719,13 @@ static int sh_get_gdb_reg_list(struct target *target,
 	int *reg_list_size,
 	enum target_register_class reg_class)
 {
-	struct sh_info *sh = target_to_sh(target);
+	switch (reg_class) {
+		case REG_CLASS_GENERAL:
+			return sh_reg_build_gdb_list_general(target, reg_list, reg_list_size);
 
-	*reg_list_size = sh->reg_arch_len;
-	*reg_list = malloc((*reg_list_size) * sizeof(struct reg *));
-	if (!*reg_list)
-		return ERROR_FAIL;
-
-	for (uint32_t i = 0; i < sh->reg_arch_len; i++)
-		(*reg_list)[i] = &sh->reg_cache->reg_list[i];
-
-	/* TODO: distinguish different register classes. */
+		case REG_CLASS_ALL:
+			return sh_reg_build_gdb_list_all(target, reg_list, reg_list_size);
+	}
 
 	return 0;
 }

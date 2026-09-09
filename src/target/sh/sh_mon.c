@@ -276,8 +276,33 @@ int sh_mon_exec_insn(struct target *target, uint16_t opcode, uint32_t out,
 	return 0;
 }
 
-int sh_mon_exec_seq(struct target *target, uint16_t *opcodes, uint32_t count)
+int sh_mon_exec_seq(struct target *target,
+	const uint16_t *opcodes,
+	uint32_t count,
+	uint32_t out,
+	uint32_t *in)
 {
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
+	ret = sh_udi_exchange_data(&sh->udi, SH_MON_CMD_ENCODE(EXEC_SEQ, count), NULL);
+	if (ret != ERROR_OK)
+		return ret;
+
+	for (uint32_t i = 0; i < count; i++) {
+		ret = sh_udi_exchange_data(&sh->udi, opcodes[i] << 16, NULL);
+		if (ret != ERROR_OK)
+			return ret;
+	}
+
+	ret = sh_udi_exchange_data(&sh->udi, out, NULL);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_udi_exchange_data(&sh->udi, 0, in);
+	if (ret != ERROR_OK)
+		return ret;
+
 	return 0;
 }
 

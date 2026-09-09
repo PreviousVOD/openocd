@@ -32,6 +32,7 @@ struct sh_reg {
 	struct target *target;
 	struct reg_data_type data_type;
 	const struct sh_reg_info *reg;
+	uint8_t value[16];
 };
 
 struct sh_opt {
@@ -55,8 +56,11 @@ struct sh_info {
 	uint32_t timeout_ms;
 
 	struct reg_cache *reg_cache;
-	struct sh_reg *reg_arch;
-	uint32_t reg_arch_len;
+
+	uint8_t *arch_reg_buffer;
+
+	struct sh_reg *arch_reg;
+	uint32_t arch_reg_len;
 };
 
 struct sh_info *target_to_sh(const struct target *target);
