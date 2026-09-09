@@ -261,7 +261,7 @@ int sh_mon_exec_insn(struct target *target, uint16_t opcode, uint32_t out,
 	if (ret != ERROR_OK)
 		return ret;
 
-	ret = sh_udi_exchange_data(&sh->udi, opcode << 16, NULL);
+	ret = sh_udi_exchange_data(&sh->udi, (uint32_t)opcode << 16, NULL);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -290,7 +290,7 @@ int sh_mon_exec_seq(struct target *target,
 		return ret;
 
 	for (uint32_t i = 0; i < count; i++) {
-		ret = sh_udi_exchange_data(&sh->udi, opcodes[i] << 16, NULL);
+		ret = sh_udi_exchange_data(&sh->udi, (uint32_t)opcodes[i] << 16, NULL);
 		if (ret != ERROR_OK)
 			return ret;
 	}

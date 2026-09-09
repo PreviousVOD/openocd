@@ -47,6 +47,7 @@ struct sh_opt {
 	} ase_boot;
 	uint32_t ase_break;
 	enum sh_reg_model reg_model;
+	uint32_t reg_banks;
 };
 
 struct sh_info {
