@@ -107,6 +107,8 @@ static int sh_hbc_ops_2a_init(struct target *target)
 	if (!st)
 		return ERROR_FAIL;
 
+	memset(st, 0, sizeof(struct sh_hbc_model_state));
+
 	sh->hbc.state = st;
 	st->option.v = sh->opt.hbc_arg;
 
@@ -116,6 +118,10 @@ static int sh_hbc_ops_2a_init(struct target *target)
 
 	/* Disable all break channels */
 	ret = sh_hbc_reg_write32(target, SH_HBC_REG(BRENR), 0U);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_hbc_reg_write32(target, SH_HBC_REG(CCMFR), 0U);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -171,7 +177,7 @@ static int sh_hbc_ops_2a_add_bp(struct target *target, struct breakpoint *breakp
 	return 0;
 }
 
-struct sh_hbc_model_ops sh_hbc_ops_2a = {
+const struct sh_hbc_model_ops sh_hbc_ops_2a = {
 	.init = sh_hbc_ops_2a_init,
 	.step = sh_hbc_ops_2a_step,
 	.add_breakpoint = sh_hbc_ops_2a_add_bp,
