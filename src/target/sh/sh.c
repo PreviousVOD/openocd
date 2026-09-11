@@ -833,7 +833,16 @@ static int sh_step(struct target *target,
 
 	ret = sh_mon_go(target);
 	if (ret != ERROR_OK)
-		return ret;
+		goto clear_step_exit;
+
+	register_cache_invalidate(sh->reg_cache);
+
+	target->state = TARGET_RUNNING;
+	target->debug_reason = DBG_REASON_SINGLESTEP;
+
+	target_call_event_callbacks(target, TARGET_EVENT_RESUMED);
+
+	LOG_TARGET_DEBUG(target, "start step, pc=0x%08" PRIx32, (uint32_t)address);
 
 	/*
 	 * Note: OpenOCD requires step() function handles entire state,
@@ -844,18 +853,24 @@ static int sh_step(struct target *target,
 	if (ret != ERROR_OK)
 		return ret;
 
-	if (reason != SH_MON_BREAK_STEP)
-		return ERROR_FAIL;
+	if (reason != SH_MON_BREAK_STEP) {
+		ret = ERROR_FAIL;
 
-	register_cache_invalidate(sh->reg_cache);
+		goto clear_step_exit;
+	}
 
 	ret = sh_hbc_step(target, false);
 	if (ret != ERROR_OK)
 		return ret;
 
-	target->debug_reason = DBG_REASON_SINGLESTEP;
+	target->state = TARGET_HALTED;
 
-	return 0;
+	return target_call_event_callbacks(target, TARGET_EVENT_HALTED);
+
+clear_step_exit:
+	sh_hbc_step(target, false);
+
+	return ret;
 }
 
 static int sh_arch_state(struct target *target)

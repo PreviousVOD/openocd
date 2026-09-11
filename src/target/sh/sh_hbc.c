@@ -18,20 +18,23 @@ static const struct sh_hbc_model_ops *sh_hbc_models[] = {
 	[SH_HBC_INVALID] = NULL,
 };
 
-int sh_hbc_reg_write32(struct target *target, uint32_t addr, uint32_t value) {
+int sh_hbc_reg_write32(struct target *target, uint32_t addr, uint32_t value)
+{
 	return sh_mon_write_memory(target, addr, 4, value);
 }
 
-int sh_hbc_reg_read32(struct target *target, uint32_t addr, uint32_t *value) {
+int sh_hbc_reg_read32(struct target *target, uint32_t addr, uint32_t *value)
+{
 	return sh_mon_read_memory(target, addr, 4, value);
 }
 
-int sh_hbc_reg_set32(struct target *target, uint32_t addr, uint32_t mask) {
+int sh_hbc_reg_set32(struct target *target, uint32_t addr, uint32_t mask)
+{
 	int ret;
 	uint32_t value;
 
 	ret = sh_mon_read_memory(target, addr, 4, &value);
-	if(ret != ERROR_OK)
+	if (ret != ERROR_OK)
 		return ret;
 
 	value |= mask;
@@ -39,12 +42,13 @@ int sh_hbc_reg_set32(struct target *target, uint32_t addr, uint32_t mask) {
 	return sh_mon_write_memory(target, addr, 4, value);
 }
 
-int sh_hbc_reg_clear32(struct target *target, uint32_t addr, uint32_t mask) {
+int sh_hbc_reg_clear32(struct target *target, uint32_t addr, uint32_t mask)
+{
 	int ret;
 	uint32_t value;
 
 	ret = sh_mon_read_memory(target, addr, 4, &value);
-	if(ret != ERROR_OK)
+	if (ret != ERROR_OK)
 		return ret;
 
 	value &= ~mask;
@@ -71,15 +75,19 @@ int sh_hbc_init(struct target *target)
 	struct sh_hbc *hbc = &sh->hbc;
 	const struct sh_hbc_model_ops *ops = hbc->ops;
 
-	if (!hbc)
+	if (!hbc || !ops)
 		return ERROR_FAIL;
 
 	LOG_TARGET_DEBUG(target, "reset hbc");
 
-	return ops->init(target);
+	if (ops->init)
+		return ops->init(target);
+
+	return 0;
 }
 
-int sh_hbc_step(struct target *target, bool on) {
+int sh_hbc_step(struct target *target, bool on)
+{
 	struct sh_info *sh = target_to_sh(target);
 	struct sh_hbc *hbc = &sh->hbc;
 	const struct sh_hbc_model_ops *ops = hbc->ops;
@@ -89,7 +97,10 @@ int sh_hbc_step(struct target *target, bool on) {
 
 	LOG_TARGET_DEBUG(target, "handle step");
 
-	return ops->step(target, on);
+	if (ops->step)
+		return ops->step(target, on);
+
+	return ERROR_FAIL;
 }
 
 int sh_hbc_add_breakpoint(struct target *target, struct breakpoint *breakpoint)
@@ -103,7 +114,10 @@ int sh_hbc_add_breakpoint(struct target *target, struct breakpoint *breakpoint)
 
 	LOG_TARGET_DEBUG(target, "adding hw bp at 0x%08" TARGET_PRIxADDR, breakpoint->address);
 
-	return ops->add_breakpoint(target, breakpoint);
+	if (ops->add_breakpoint)
+		return ops->add_breakpoint(target, breakpoint);
+
+	return ERROR_FAIL;
 }
 
 int sh_hbc_remove_breakpoint(struct target *target,
@@ -118,7 +132,10 @@ int sh_hbc_remove_breakpoint(struct target *target,
 
 	LOG_TARGET_DEBUG(target, "removing hw bp at 0x%08" TARGET_PRIxADDR, breakpoint->address);
 
-	return ops->remove_breakpoint(target, breakpoint);
+	if (ops->remove_breakpoint)
+		return ops->remove_breakpoint(target, breakpoint);
+
+	return ERROR_FAIL;
 }
 
 int sh_hbc_add_watchpoint(struct target *target, struct watchpoint *watchpoint)
