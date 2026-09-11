@@ -85,10 +85,50 @@ static int sh_soft_break_pc_adjust(struct target *target)
 	return 0;
 }
 
-static int sh_break_check(struct target *target, uint32_t timeout_ms)
+static int sh_break_on_soft(struct target *target)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
+
+	if (!sh->opt.swbp_offset)
+		return 0;
+
+	LOG_TARGET_DEBUG(target,"swbp adjust pc, offs=%" PRIu32,sh->opt.swbp_offset);
+
+	ret = sh_soft_break_pc_adjust(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	return 0;
+}
+
+static int sh_break_on_hard(struct target *target)
+{
+	int ret;
+
+	uint32_t pc;
+
+	ret = sh_reg_get_pc(target, &pc);
+	if (ret != ERROR_OK)
+		return ret;
+
+	struct breakpoint *breakpoint = breakpoint_find(target, pc);
+	if (!breakpoint)
+		return ret;
+
+	if (breakpoint->type != BKPT_HARD)
+		return ERROR_BREAKPOINT_NOT_FOUND;
+
+	ret = sh_hbc_post_breakpoint(target, breakpoint);
+	if (ret != ERROR_OK)
+		return ret;
+
+	return 0;
+}
+
+static int sh_break_check(struct target *target, uint32_t timeout_ms)
+{
+	int ret;
 
 	enum sh_mon_break_reason reason;
 	enum target_event next_event;
@@ -104,15 +144,35 @@ static int sh_break_check(struct target *target, uint32_t timeout_ms)
 
 	/* Got break */
 
-	LOG_TARGET_DEBUG(target,
-		"break reached, reason=%d",
-		reason);
+
+	if (target->state == TARGET_DEBUG_RUNNING)
+		next_event = TARGET_EVENT_DEBUG_HALTED;
+	else
+		next_event = TARGET_EVENT_HALTED;
+
+	target->state = TARGET_HALTED;
+
+	LOG_TARGET_DEBUG(target, "break reached, reason=%d", reason);
 
 	switch (reason){
-		case SH_MON_BREAK_SOFT:
-		case SH_MON_BREAK_HARD:
+		case SH_MON_BREAK_SOFT: {
 			target->debug_reason = DBG_REASON_BREAKPOINT;
+
+			ret = sh_break_on_soft(target);
+			if (ret != ERROR_OK)
+				return ret;
+
 			break;
+		}
+		case SH_MON_BREAK_HARD: {
+			target->debug_reason = DBG_REASON_BREAKPOINT;
+
+			ret = sh_break_on_hard(target);
+			if (ret != ERROR_OK)
+				return ret;
+
+			break;
+		}
 
 		case SH_MON_BREAK_FORCED:
 		case SH_MON_BREAK_UDI:
@@ -125,20 +185,6 @@ static int sh_break_check(struct target *target, uint32_t timeout_ms)
 			break;
 	}
 
-	if (target->state == TARGET_DEBUG_RUNNING)
-		next_event = TARGET_EVENT_DEBUG_HALTED;
-	else
-		next_event = TARGET_EVENT_HALTED;
-
-	target->state = TARGET_HALTED;
-
-	if (reason == SH_MON_BREAK_SOFT && sh->opt.swbp_offset) {
-		LOG_TARGET_DEBUG(target, "swbp adjust pc, offs=%" PRIu32, sh->opt.swbp_offset);
-
-		ret = sh_soft_break_pc_adjust(target);
-		if (ret != ERROR_OK)
-			return ret;
-	}
 
 	return target_call_event_callbacks(target, next_event);
 }
@@ -886,7 +932,7 @@ static int sh_step(struct target *target,
 	 * we need to temporarily disable that breakpoint.
 	 */
 
-	ret = sh_hbc_step(target, true);
+	ret = sh_hbc_step(target);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -918,7 +964,7 @@ static int sh_step(struct target *target,
 		goto clear_step_exit;
 	}
 
-	ret = sh_hbc_step(target, false);
+	ret = sh_hbc_post_step(target);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -927,7 +973,7 @@ static int sh_step(struct target *target,
 	return target_call_event_callbacks(target, TARGET_EVENT_HALTED);
 
 clear_step_exit:
-	sh_hbc_step(target, false);
+	sh_hbc_post_step(target);
 
 	return ret;
 }
