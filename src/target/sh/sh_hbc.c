@@ -86,7 +86,7 @@ int sh_hbc_init(struct target *target)
 	return 0;
 }
 
-int sh_hbc_step(struct target *target, bool on)
+int sh_hbc_step(struct target *target)
 {
 	struct sh_info *sh = target_to_sh(target);
 	struct sh_hbc *hbc = &sh->hbc;
@@ -98,7 +98,24 @@ int sh_hbc_step(struct target *target, bool on)
 	LOG_TARGET_DEBUG(target, "handle step");
 
 	if (ops->step)
-		return ops->step(target, on);
+		return ops->step(target);
+
+	return ERROR_FAIL;
+}
+
+int sh_hbc_post_step(struct target *target)
+{
+	struct sh_info *sh = target_to_sh(target);
+	struct sh_hbc *hbc = &sh->hbc;
+	const struct sh_hbc_model_ops *ops = hbc->ops;
+
+	if (!hbc)
+		return ERROR_FAIL;
+
+	LOG_TARGET_DEBUG(target, "handle post step");
+
+	if (ops->post_step)
+		return ops->post_step(target);
 
 	return ERROR_FAIL;
 }
@@ -111,6 +128,15 @@ int sh_hbc_add_breakpoint(struct target *target, struct breakpoint *breakpoint)
 
 	if (!hbc)
 		return ERROR_FAIL;
+
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+
+	if (breakpoint->address > UINT32_MAX)
+		return ERROR_FAIL;
+
+	if ((breakpoint->address % 2) != 0)
+		return ERROR_TARGET_UNALIGNED_ACCESS;
 
 	LOG_TARGET_DEBUG(target, "adding hw bp at 0x%08" TARGET_PRIxADDR, breakpoint->address);
 
@@ -130,10 +156,31 @@ int sh_hbc_remove_breakpoint(struct target *target,
 	if (!hbc)
 		return ERROR_FAIL;
 
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+
+
 	LOG_TARGET_DEBUG(target, "removing hw bp at 0x%08" TARGET_PRIxADDR, breakpoint->address);
 
 	if (ops->remove_breakpoint)
 		return ops->remove_breakpoint(target, breakpoint);
+
+	return ERROR_FAIL;
+}
+
+int sh_hbc_post_breakpoint(struct target *target, struct breakpoint *breakpoint)
+{
+	struct sh_info *sh = target_to_sh(target);
+	const struct sh_hbc *hbc = &sh->hbc;
+	const struct sh_hbc_model_ops *ops = hbc->ops;
+
+	if (!hbc)
+		return ERROR_FAIL;
+
+	LOG_TARGET_DEBUG(target, "post hw bp at 0x%08" TARGET_PRIxADDR, breakpoint->address);
+
+	if (ops->post_breakpoint)
+		return ops->post_breakpoint(target, breakpoint);
 
 	return ERROR_FAIL;
 }

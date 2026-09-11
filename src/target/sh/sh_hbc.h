@@ -23,10 +23,13 @@ struct sh_hbc {
 
 int sh_hbc_configure(struct target *target, uint32_t type);
 int sh_hbc_init(struct target *target);
-int sh_hbc_step(struct target *target, bool on);
+int sh_hbc_step(struct target *target);
+int sh_hbc_post_step(struct target *target);
 int sh_hbc_add_breakpoint(struct target *target, struct breakpoint *breakpoint);
 int sh_hbc_remove_breakpoint(struct target *target, struct breakpoint *breakpoint);
+int sh_hbc_post_breakpoint(struct target *target, struct breakpoint *breakpoint);
 int sh_hbc_add_watchpoint(struct target *target, struct watchpoint *watchpoint);
 int sh_hbc_remove_watchpoint(struct target *target, struct watchpoint *watchpoint);
+int sh_hbc_post_watchpoint(struct target *target, struct watchpoint *watchpoint);
 
 #endif	/* OPENOCD_TARGET_SH_SH_HBC_H */
