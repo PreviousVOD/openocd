@@ -53,6 +53,9 @@ struct sh_opt {
 	uint32_t reg_banks;
 
 	uint32_t hbc_arg;
+
+	uint16_t swbp_instr;
+	uint16_t swbp_offset;
 };
 
 struct sh_info {

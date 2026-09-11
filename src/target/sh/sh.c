@@ -67,22 +67,36 @@ void sh_memory_load(struct target *target, const uint8_t *buffer, uint32_t size,
 	}
 }
 
-static int sh_poll(struct target *target)
+static int sh_soft_break_pc_adjust(struct target *target)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
+	uint32_t pc;
+
+	ret = sh_reg_get_pc(target, &pc);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_reg_set_pc(target, pc - sh->opt.swbp_offset);
+	if (ret != ERROR_OK)
+		return ret;
+
+	return 0;
+}
+
+static int sh_break_check(struct target *target, uint32_t timeout_ms)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
 	enum sh_mon_break_reason reason;
 	enum target_event next_event;
 
-	if (!target_was_examined(target))
-		return ERROR_OK;
-
-	if (target->state == TARGET_HALTED)
-		return ERROR_OK;
-
-	ret = sh_mon_break_check(target, &reason, 0);
+	ret = sh_mon_break_check(target, &reason, timeout_ms);
 
 	/* Continue if target is not halted (no breakpoint/watchpoint hit) */
-	if (ret == ERROR_TARGET_TIMEOUT)
+	if ((timeout_ms == 0) && (ret == ERROR_TARGET_TIMEOUT))
 		return 0;
 
 	if (ret != ERROR_OK)
@@ -90,7 +104,9 @@ static int sh_poll(struct target *target)
 
 	/* Got break */
 
-	LOG_TARGET_DEBUG(target, "poll break reached, reason=%d", reason);
+	LOG_TARGET_DEBUG(target,
+		"break reached, reason=%d",
+		reason);
 
 	switch (reason){
 		case SH_MON_BREAK_SOFT:
@@ -116,7 +132,26 @@ static int sh_poll(struct target *target)
 
 	target->state = TARGET_HALTED;
 
+	if (reason == SH_MON_BREAK_SOFT && sh->opt.swbp_offset) {
+		LOG_TARGET_DEBUG(target, "swbp adjust pc, offs=%" PRIu32, sh->opt.swbp_offset);
+
+		ret = sh_soft_break_pc_adjust(target);
+		if (ret != ERROR_OK)
+			return ret;
+	}
+
 	return target_call_event_callbacks(target, next_event);
+}
+
+static int sh_poll(struct target *target)
+{
+	if (!target_was_examined(target))
+		return ERROR_OK;
+
+	if (target->state == TARGET_HALTED)
+		return ERROR_OK;
+
+	return sh_break_check(target, 0);
 }
 
 static const char *sh_reg_model_list[] = {
@@ -305,7 +340,7 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 
 		if (goi->argc == 0) {
 			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
-				"-break ?0x0123ABCD?");
+				"-hbc ?sh2/sh2a/sh2ad/...?");
 			return JIM_ERR;
 		}
 
@@ -327,7 +362,7 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 
 		if (goi->argc == 0) {
 			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
-				"-break ?0x0123ABCD?");
+				"-hbc_arg ?0x0123ABCD?");
 			return JIM_ERR;
 		}
 
@@ -338,6 +373,53 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 		sh->opt.hbc_arg = val_num;
 
 		LOG_TARGET_DEBUG(target, "hbc_arg=%d", sh->opt.hbc_arg);
+
+		return JIM_OK;
+	}
+
+	if (!strcmp(arg, "-swbp_instr")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc == 0) {
+			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
+				"-swbp_instr ?0x0000?");
+			return JIM_ERR;
+		}
+
+		e = jim_getopt_wide(goi, &val_num);
+		if (e != JIM_OK)
+			return e;
+
+		sh->opt.swbp_instr = val_num;
+
+		LOG_TARGET_DEBUG(target, "swbp_instr=0x%04" PRIx16, sh->opt.swbp_instr);
+
+		return JIM_OK;
+	}
+
+	if (!strcmp(arg, "-swbp_offset")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc == 0) {
+			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
+				"-swbp_offset ?0/2?");
+			return JIM_ERR;
+		}
+
+		e = jim_getopt_wide(goi, &val_num);
+		if (e != JIM_OK)
+			return e;
+
+		if (!(val_num == 0 || val_num == 2))
+			return JIM_ERR;
+
+		sh->opt.swbp_offset = val_num;
+
+		LOG_TARGET_DEBUG(target, "swbp_offset=%" PRIu32, sh->opt.swbp_offset);
 
 		return JIM_OK;
 	}
@@ -715,8 +797,6 @@ static int sh_halt_break_sequence(struct target *target)
 static int sh_halt(struct target *target)
 {
 	int ret;
-	enum sh_mon_break_reason reason;
-	struct sh_info *sh = target_to_sh(target);
 
 	LOG_TARGET_DEBUG(target, "halt requested");
 
@@ -727,28 +807,7 @@ static int sh_halt(struct target *target)
 	if (ret != ERROR_OK)
 		return ret;
 
-	ret = sh_mon_break_check(target, &reason, sh->timeout_ms);
-	if (ret != ERROR_OK)
-		return ret;
-
-	LOG_TARGET_DEBUG(target, "halt reached, reason 0x%02x", reason);
-
-	target->state = TARGET_HALTED;
-
-	switch (reason) {
-		case SH_MON_BREAK_SOFT:
-		case SH_MON_BREAK_HARD:
-			target->debug_reason = DBG_REASON_BREAKPOINT;
-			break;
-
-		case SH_MON_BREAK_UDI:
-		default:
-			target->debug_reason = DBG_REASON_DBGRQ;
-			break;
-
-	}
-
-	return target_call_event_callbacks(target, TARGET_EVENT_HALTED);
+	return sh_break_check(target, SH_MONITOR_TIMEOUT_MS);
 }
 
 static int sh_resume(struct target *target,
@@ -960,11 +1019,91 @@ static int sh_read_memory(struct target *target,
 	return 0;
 }
 
+static int sh_add_sw_breakpoint(struct target *target, struct breakpoint *breakpoint)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
+	LOG_TARGET_DEBUG(target, "add sw breakpoint to 0x%"TARGET_PRIxADDR, breakpoint->address);
+
+	if ((breakpoint->address % 2) != 0)
+		return ERROR_TARGET_UNALIGNED_ACCESS;
+
+	if (breakpoint->length != 2)
+		return ERROR_FAIL;
+
+	ret = sh_mon_read_block(target, breakpoint->address, 1, breakpoint->orig_instr, 2);
+	if (ret != ERROR_OK)
+		return ret;
+
+	uint8_t buf_brk[2];
+
+	buf_brk[0] = sh->opt.swbp_instr >> 8U;
+	buf_brk[1] = sh->opt.swbp_instr & 0xFFU;
+
+	/* Patch original instructions */
+	ret = sh_mon_write_block(target, breakpoint->address, 1, buf_brk, 2);
+	if (ret != ERROR_OK)
+		return ret;
+
+	breakpoint->is_set = true;
+
+	return 0;
+}
+
+static int sh_remove_sw_breakpoint(struct target *target, struct breakpoint *breakpoint)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
+	LOG_TARGET_DEBUG(target, "remove sw breakpoint at 0x%"TARGET_PRIxADDR, breakpoint->address);
+
+	uint8_t buf_brk[2];
+
+	ret = sh_mon_read_block(target, breakpoint->address, 1, buf_brk, 2);
+	if (ret != ERROR_OK)
+		return ret;
+
+	const uint16_t instr_read = buf_brk[0] << 8U | buf_brk[1];
+
+	if (instr_read != sh->opt.swbp_instr) {
+		LOG_TARGET_WARNING(target, "swbp address overwritten, code changed itself?");
+
+		goto skip_restore;
+	}
+
+	ret = sh_mon_write_block(target, breakpoint->address, 1, breakpoint->orig_instr, 2);
+	if (ret != ERROR_OK)
+		return ret;
+
+skip_restore:
+	breakpoint->is_set = false;
+
+	return 0;
+}
+
 static int sh_add_breakpoint(struct target *target, struct breakpoint *breakpoint)
 {
 	switch (breakpoint->type) {
 		case BKPT_HARD:
 			return sh_hbc_add_breakpoint(target, breakpoint);
+
+		case BKPT_SOFT:
+			return sh_add_sw_breakpoint(target, breakpoint);
+
+		default:
+			return ERROR_FAIL;
+	}
+}
+
+static int sh_remove_breakpoint(struct target *target, struct breakpoint *breakpoint)
+{
+	switch (breakpoint->type) {
+		case BKPT_HARD:
+			return sh_hbc_remove_breakpoint(target, breakpoint);
+
+		case BKPT_SOFT:
+			return sh_remove_sw_breakpoint(target, breakpoint);
 
 		default:
 			return ERROR_FAIL;
@@ -974,17 +1113,6 @@ static int sh_add_breakpoint(struct target *target, struct breakpoint *breakpoin
 static int sh_add_watchpoint(struct target *target, struct watchpoint *watchpoint)
 {
 	return 0;
-}
-
-static int sh_remove_breakpoint(struct target *target, struct breakpoint *breakpoint)
-{
-	switch (breakpoint->type) {
-		case BKPT_HARD:
-			return sh_hbc_remove_breakpoint(target, breakpoint);
-
-		default:
-			return ERROR_FAIL;
-	}
 }
 
 static int sh_remove_watchpoint(struct target *target, struct watchpoint *watchpoint)
