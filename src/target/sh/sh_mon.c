@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
 #include <helper/log.h>
 #include <helper/time_support.h>
 
@@ -43,7 +47,7 @@ static inline uint8_t sh_mon_size_to_param(struct target *target, uint32_t size)
 	}
 }
 
-int sh_mon_break_check(struct target *target, uint8_t *reason, uint32_t timeout_ms)
+int sh_mon_break_check(struct target *target, enum sh_mon_break_reason *reason, uint32_t timeout_ms)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
@@ -70,7 +74,7 @@ int sh_mon_break_check(struct target *target, uint8_t *reason, uint32_t timeout_
 	if (!got_break)
 		return ERROR_TARGET_TIMEOUT;
 
-	LOG_TARGET_DEBUG(target, "monitor break reached, marker=%" PRIx32, marker);
+	LOG_TARGET_DEBUG(target, "monitor break reached, marker=0x%08" PRIx32, marker);
 
 	if (reason)
 		*reason = marker & 0xFFU;
