@@ -9,10 +9,9 @@
 #include <time.h>
 
 #include <helper/log.h>
+#include <target/breakpoints.h>
 
 #include "sh.h"
-#include "sh_hbc.h"
-#include "sh_mon.h"
 #include "sh_reg.h"
 
 /* WARNING: SH architecture is bi-endian (run-time selected by MD pins), need to consider supporting
@@ -71,6 +70,8 @@ void sh_memory_load(struct target *target, const uint8_t *buffer, uint32_t size,
 static int sh_poll(struct target *target)
 {
 	int ret;
+	enum sh_mon_break_reason reason;
+	enum target_event next_event;
 
 	if (!target_was_examined(target))
 		return ERROR_OK;
@@ -78,7 +79,7 @@ static int sh_poll(struct target *target)
 	if (target->state == TARGET_HALTED)
 		return ERROR_OK;
 
-	ret = sh_mon_break_check(target, NULL, 0);
+	ret = sh_mon_break_check(target, &reason, 0);
 
 	/* Continue if target is not halted (no breakpoint/watchpoint hit) */
 	if (ret == ERROR_TARGET_TIMEOUT)
@@ -89,7 +90,33 @@ static int sh_poll(struct target *target)
 
 	/* Got break */
 
-	return 0;
+	LOG_TARGET_DEBUG(target, "poll break reached, reason=%d", reason);
+
+	switch (reason){
+		case SH_MON_BREAK_SOFT:
+		case SH_MON_BREAK_HARD:
+			target->debug_reason = DBG_REASON_BREAKPOINT;
+			break;
+
+		case SH_MON_BREAK_FORCED:
+		case SH_MON_BREAK_UDI:
+			target->debug_reason = DBG_REASON_DBGRQ;
+			break;
+
+		default:
+			/* ??? */
+			target->debug_reason = DBG_REASON_UNDEFINED;
+			break;
+	}
+
+	if (target->state == TARGET_DEBUG_RUNNING)
+		next_event = TARGET_EVENT_DEBUG_HALTED;
+	else
+		next_event = TARGET_EVENT_HALTED;
+
+	target->state = TARGET_HALTED;
+
+	return target_call_event_callbacks(target, next_event);
 }
 
 static const char *sh_reg_model_list[] = {
@@ -106,6 +133,16 @@ static const char *sh_reg_model_list[] = {
 	[SH_REG_MODEL_SH4AL_DSP]        = "sh4al-dsp",
 };
 
+static const char *sh_hbc_model_list[] = {
+	[SH_HBC_SH2]    = "sh2",
+	[SH_HBC_SH2F]   = "sh2f",
+	[SH_HBC_SH2A]   = "sh2a",
+	[SH_HBC_SH2AD]  = "sh2ad",
+	[SH_HBC_SH3]    = "sh3",
+	[SH_HBC_SH4]    = "sh4",
+	[SH_HBC_SH4A]   = "sh4a",
+};
+
 static int sh_set_reg_model(struct target *target, const char *reg_model)
 {
 	struct sh_info *sh = target_to_sh(target);
@@ -117,6 +154,17 @@ static int sh_set_reg_model(struct target *target, const char *reg_model)
 
 			return 0;
 		}
+	}
+
+	return ERROR_FAIL;
+}
+
+static int sh_set_hbc_model(struct target *target, const char *hbc_model)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(sh_hbc_model_list); i++) {
+		const char *hm = sh_hbc_model_list[i];
+		if (strcmp(hbc_model, hm) == 0)
+			return sh_hbc_configure(target, i);
 	}
 
 	return ERROR_FAIL;
@@ -246,6 +294,50 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 		sh->opt.ase_break = val_num;
 
 		LOG_TARGET_DEBUG(target, "break=%08" PRIx32, sh->opt.ase_break);
+
+		return JIM_OK;
+	}
+
+	if (!strcmp(arg, "-hbc")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc == 0) {
+			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
+				"-break ?0x0123ABCD?");
+			return JIM_ERR;
+		}
+
+		e = jim_getopt_string(goi, &val_str, &val_str_len);
+		if (e != JIM_OK)
+			return e;
+
+		e = sh_set_hbc_model(target, val_str);
+		if (e != ERROR_OK)
+			return JIM_ERR;
+
+		return JIM_OK;
+	}
+
+	if (!strcmp(arg, "-hbc_arg")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc == 0) {
+			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
+				"-break ?0x0123ABCD?");
+			return JIM_ERR;
+		}
+
+		e = jim_getopt_wide(goi, &val_num);
+		if (e != JIM_OK)
+			return e;
+
+		sh->opt.hbc_arg = val_num;
+
+		LOG_TARGET_DEBUG(target, "hbc_arg=%d", sh->opt.hbc_arg);
 
 		return JIM_OK;
 	}
@@ -548,6 +640,10 @@ static int sh_examine(struct target *target)
 
 	LOG_TARGET_INFO(target, "Monitor version: 0x%08" PRIx32, version);
 
+	ret = sh_hbc_init(target);
+	if (ret != ERROR_OK)
+		return ret;
+
 	if (target->state == TARGET_UNKNOWN)
 		target->debug_reason = DBG_REASON_DBGRQ;
 
@@ -619,6 +715,7 @@ static int sh_halt_break_sequence(struct target *target)
 static int sh_halt(struct target *target)
 {
 	int ret;
+	enum sh_mon_break_reason reason;
 	struct sh_info *sh = target_to_sh(target);
 
 	LOG_TARGET_DEBUG(target, "halt requested");
@@ -630,12 +727,26 @@ static int sh_halt(struct target *target)
 	if (ret != ERROR_OK)
 		return ret;
 
-	ret = sh_mon_break_check(target, NULL, sh->timeout_ms);
+	ret = sh_mon_break_check(target, &reason, sh->timeout_ms);
 	if (ret != ERROR_OK)
 		return ret;
 
+	LOG_TARGET_DEBUG(target, "halt reached, reason 0x%02x", reason);
+
 	target->state = TARGET_HALTED;
-	target->debug_reason = DBG_REASON_DBGRQ;
+
+	switch (reason) {
+		case SH_MON_BREAK_SOFT:
+		case SH_MON_BREAK_HARD:
+			target->debug_reason = DBG_REASON_BREAKPOINT;
+			break;
+
+		case SH_MON_BREAK_UDI:
+		default:
+			target->debug_reason = DBG_REASON_DBGRQ;
+			break;
+
+	}
 
 	return target_call_event_callbacks(target, TARGET_EVENT_HALTED);
 }
@@ -652,8 +763,17 @@ static int sh_resume(struct target *target,
 	enum target_state next_state;
 	enum target_event next_event;
 
-	if (!current)
-		sh_reg_set_pc(target, (uint32_t)address);
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+
+	if (!current) {
+		if (address > UINT32_MAX)
+			return ERROR_COMMAND_ARGUMENT_OVERFLOW;
+
+		ret = sh_reg_set_pc(target, (uint32_t)address);
+		if (ret != ERROR_OK)
+			return ret;
+	}
 
 	if (handle_breakpoints) {
 		/* TODO: Handle breakpoints */
@@ -680,16 +800,75 @@ static int sh_resume(struct target *target,
 	return target_call_event_callbacks(target, next_event);
 }
 
+static int sh_step(struct target *target,
+	bool current,
+	target_addr_t address,
+	bool handle_breakpoints)
+{
+	int ret;
+	enum sh_mon_break_reason reason;
+	struct sh_info *sh = target_to_sh(target);
+
+	if (target->state != TARGET_HALTED)
+		return ERROR_TARGET_NOT_HALTED;
+
+	if (!current) {
+		if (address > UINT32_MAX)
+			return ERROR_COMMAND_ARGUMENT_OVERFLOW;
+
+		ret = sh_reg_set_pc(target, (uint32_t)address);
+		if (ret != ERROR_OK)
+			return ret;
+	}
+
+	/*
+	 * TODO:
+	 * If step PC overlaps with existing breakpoint,
+	 * we need to temporarily disable that breakpoint.
+	 */
+
+	ret = sh_hbc_step(target, true);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_mon_go(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	/*
+	 * Note: OpenOCD requires step() function handles entire state,
+	 * not leaving to poll() for a break check.
+	 */
+
+	ret = sh_mon_break_check(target, &reason, SH_MONITOR_TIMEOUT_MS);
+	if (ret != ERROR_OK)
+		return ret;
+
+	if (reason != SH_MON_BREAK_STEP)
+		return ERROR_FAIL;
+
+	register_cache_invalidate(sh->reg_cache);
+
+	ret = sh_hbc_step(target, false);
+	if (ret != ERROR_OK)
+		return ret;
+
+	target->debug_reason = DBG_REASON_SINGLESTEP;
+
+	return 0;
+}
+
 static int sh_arch_state(struct target *target)
 {
 	int ret;
 
 	uint32_t pc;
-	if (target->state == TARGET_HALTED) {
-		ret = sh_reg_get_pc(target, &pc);
-		if (ret != ERROR_OK)
-			return ret;
-	}
+	if (target->state != TARGET_HALTED)
+		return 0;
+
+	ret = sh_reg_get_pc(target, &pc);
+	if (ret != ERROR_OK)
+		return ret;
 
 	LOG_USER("target halted: %s, pc: 0x%08" PRIx32, debug_reason_name(target), pc);
 
@@ -713,7 +892,7 @@ static int sh_write_memory(struct target *target,
 		return ERROR_TARGET_NOT_HALTED;
 
 	if (address > UINT32_MAX)
-		return ERROR_COMMAND_ARGUMENT_INVALID;
+		return ERROR_COMMAND_ARGUMENT_OVERFLOW;
 
 	if (count == 1) {
 		uint32_t val;
@@ -748,7 +927,7 @@ static int sh_read_memory(struct target *target,
 		return ERROR_TARGET_NOT_HALTED;
 
 	if (address > UINT32_MAX)
-		return ERROR_COMMAND_ARGUMENT_INVALID;
+		return ERROR_COMMAND_ARGUMENT_OVERFLOW;
 
 	if (count == 1) {
 		uint32_t val;
@@ -768,7 +947,13 @@ static int sh_read_memory(struct target *target,
 
 static int sh_add_breakpoint(struct target *target, struct breakpoint *breakpoint)
 {
-	return 0;
+	switch (breakpoint->type) {
+		case BKPT_HARD:
+			return sh_hbc_add_breakpoint(target, breakpoint);
+
+		default:
+			return ERROR_FAIL;
+	}
 }
 
 static int sh_add_watchpoint(struct target *target, struct watchpoint *watchpoint)
@@ -778,7 +963,13 @@ static int sh_add_watchpoint(struct target *target, struct watchpoint *watchpoin
 
 static int sh_remove_breakpoint(struct target *target, struct breakpoint *breakpoint)
 {
-	return 0;
+	switch (breakpoint->type) {
+		case BKPT_HARD:
+			return sh_hbc_remove_breakpoint(target, breakpoint);
+
+		default:
+			return ERROR_FAIL;
+	}
 }
 
 static int sh_remove_watchpoint(struct target *target, struct watchpoint *watchpoint)
@@ -824,6 +1015,7 @@ struct target_type sh_target = {
 
 	.halt = sh_halt,
 	.resume = sh_resume,
+	.step = sh_step,
 	.arch_state = sh_arch_state,
 
 	.write_memory = sh_write_memory,

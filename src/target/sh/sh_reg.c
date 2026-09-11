@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
 #include <helper/log.h>
 
 #include "sh.h"
@@ -312,9 +316,16 @@ static const struct sh_reg_group_info sh_reg_group_sh2a[] = {
 	SH_REG_GROUP_ENTRY(sh_regs_sh2a_bc),
 };
 
+static const struct sh_reg_group_info sh_reg_group_sh4[] = {
+	SH_REG_GROUP_ENTRY(sh_regs_gs),
+	SH_REG_GROUP_ENTRY(sh_regs_sh2),
+	/* TODO: SH3 / SH4 / ... */
+};
+
 static const struct sh_reg_model_info sh_reg_models[] = {
 	[SH_REG_MODEL_SH]       = SH_REG_MODEL_ENTRY(sh_reg_group_sh),
 	[SH_REG_MODEL_SH2A]     = SH_REG_MODEL_ENTRY(sh_reg_group_sh2a),
+	[SH_REG_MODEL_SH4]      = SH_REG_MODEL_ENTRY(sh_reg_group_sh4),
 	[SH_REG_MODEL_INVALID]  = {},
 };
 
@@ -533,6 +544,7 @@ static int sh_reg_get_banked(struct reg *reg)
 
 	LOG_TARGET_DEBUG(target, "banked reg read, %" PRIu32, ri->index_gdb);
 
+	/* TODO: SH-3/SH-4 does not have BN register and requires SR bit RB to be examined. */
 	struct reg *r_bn = register_get_by_name(sh->reg_cache, "bn", false);
 	if (!r_bn)
 		return ERROR_FAIL;
@@ -591,6 +603,7 @@ int sh_reg_set_banked(struct reg *reg, uint8_t *buf)
 
 	LOG_TARGET_DEBUG(target, "banked reg write, %" PRIu32, ri->index_gdb);
 
+	/* TODO: SH-3/SH-4 does not have BN register and requires SR bit RB to be examined. */
 	struct reg *r_bn = register_get_by_name(sh->reg_cache, "bn", false);
 	if (!r_bn)
 		return ERROR_FAIL;
@@ -639,7 +652,7 @@ int sh_reg_set_banked(struct reg *reg, uint8_t *buf)
 	}
 
 
-	buf_set_u32(reg->value, 0, 32, value);
+	memcpy(reg->value, buf, reg->size / 8);
 
 	reg->valid = true;
 	reg->dirty = false;
@@ -668,6 +681,49 @@ static int sh_reg_get_mapped(struct reg *reg)
 			buf_set_u32(reg->value, 0, 32, value);
 			break;
 	}
+
+	reg->valid = true;
+	reg->dirty = false;
+
+	return 0;
+}
+
+static int sh_reg_set_mapped(struct reg *reg, uint8_t *buf)
+{
+	int ret;
+	struct sh_reg *r = reg->arch_info;
+	const struct sh_reg_info *ri = r->reg;
+	struct target *target = r->target;
+	const struct sh_reg_acc_mapped_info *mi = &ri->acc.mapped;
+
+	LOG_TARGET_DEBUG(target, "memory mapped reg write, %" PRIu32, ri->index_gdb);
+
+	uint8_t buf32[4] = {0};
+	uint32_t value;
+
+	switch (reg->size) {
+		case 16:
+			memcpy(buf32, buf, 2);
+			break;
+
+		case 32:
+			memcpy(buf32, buf, 4);
+			break;
+
+		default:
+			return ERROR_FAIL;
+	}
+
+	value = buf_get_u32(buf32, 0, 32);
+
+	sh_memory_store(target, buf32, mi->size, value);
+	sh_memory_load(target, buf32, mi->size, &value);
+
+	ret = sh_mon_write_memory(target, mi->addr, mi->size, value);
+	if (ret != ERROR_OK)
+		return ret;
+
+	memcpy(reg->value, buf, reg->size / 8);
 
 	reg->valid = true;
 	reg->dirty = false;
@@ -721,6 +777,9 @@ int sh_reg_set(struct reg *reg, uint8_t *buf)
 
 		case SH_REG_ACC_TYPE_BANKED:
 			return sh_reg_set_banked(reg, buf);
+
+		case SH_REG_ACC_TYPE_MAPPED:
+			return sh_reg_set_mapped(reg, buf);
 
 		case SH_REG_ACC_TYPE_SPECIAL:
 		default:

@@ -9,6 +9,7 @@
 
 #include "sh_mon.h"
 #include "sh_udi.h"
+#include "sh_hbc.h"
 
 #define SH_OPT_FAMILY_MAX 4
 
@@ -37,6 +38,7 @@ struct sh_reg {
 
 struct sh_opt {
 	char *monitor;
+
 	union {
 		uint32_t u;
 		struct {
@@ -46,13 +48,17 @@ struct sh_opt {
 		};
 	} ase_boot;
 	uint32_t ase_break;
+
 	enum sh_reg_model reg_model;
 	uint32_t reg_banks;
+
+	uint32_t hbc_arg;
 };
 
 struct sh_info {
 	struct sh_opt opt;
 	struct sh_udi udi;
+	struct sh_hbc hbc;
 
 	uint32_t timeout_ms;
 

@@ -1,21 +1,127 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
 #include <helper/log.h>
+#include <target/breakpoints.h>
 
 #include "sh.h"
 #include "sh_hbc.h"
+#include "sh_hbc_def.h"
+
+extern const struct sh_hbc_model_ops sh_hbc_ops_2a;
+
+static const struct sh_hbc_model_ops *sh_hbc_models[] = {
+	[SH_HBC_SH2A] = &sh_hbc_ops_2a,
+	[SH_HBC_INVALID] = NULL,
+};
+
+int sh_hbc_reg_write32(struct target *target, uint32_t addr, uint32_t value) {
+	return sh_mon_write_memory(target, addr, 4, value);
+}
+
+int sh_hbc_reg_read32(struct target *target, uint32_t addr, uint32_t *value) {
+	return sh_mon_read_memory(target, addr, 4, value);
+}
+
+int sh_hbc_reg_set32(struct target *target, uint32_t addr, uint32_t mask) {
+	int ret;
+	uint32_t value;
+
+	ret = sh_mon_read_memory(target, addr, 4, &value);
+	if(ret != ERROR_OK)
+		return ret;
+
+	value |= mask;
+
+	return sh_mon_write_memory(target, addr, 4, value);
+}
+
+int sh_hbc_reg_clear32(struct target *target, uint32_t addr, uint32_t mask) {
+	int ret;
+	uint32_t value;
+
+	ret = sh_mon_read_memory(target, addr, 4, &value);
+	if(ret != ERROR_OK)
+		return ret;
+
+	value &= ~mask;
+
+	return sh_mon_write_memory(target, addr, 4, value);
+}
+
+
+int sh_hbc_configure(struct target *target, uint32_t type)
+{
+	struct sh_info *sh = target_to_sh(target);
+
+	if (type >= SH_HBC_INVALID)
+		return ERROR_FAIL;
+
+	sh->hbc.ops = sh_hbc_models[type];
+
+	return 0;
+}
+
+int sh_hbc_init(struct target *target)
+{
+	struct sh_info *sh = target_to_sh(target);
+	struct sh_hbc *hbc = &sh->hbc;
+	const struct sh_hbc_model_ops *ops = hbc->ops;
+
+	if (!hbc)
+		return ERROR_FAIL;
+
+	LOG_TARGET_DEBUG(target, "reset hbc");
+
+	return ops->init(target);
+}
+
+int sh_hbc_step(struct target *target, bool on) {
+	struct sh_info *sh = target_to_sh(target);
+	struct sh_hbc *hbc = &sh->hbc;
+	const struct sh_hbc_model_ops *ops = hbc->ops;
+
+	if (!hbc)
+		return ERROR_FAIL;
+
+	LOG_TARGET_DEBUG(target, "handle step");
+
+	return ops->step(target, on);
+}
 
 int sh_hbc_add_breakpoint(struct target *target, struct breakpoint *breakpoint)
 {
-	return 0;
+	struct sh_info *sh = target_to_sh(target);
+	struct sh_hbc *hbc = &sh->hbc;
+	const struct sh_hbc_model_ops *ops = hbc->ops;
+
+	if (!hbc)
+		return ERROR_FAIL;
+
+	LOG_TARGET_DEBUG(target, "adding hw bp at 0x%08" TARGET_PRIxADDR, breakpoint->address);
+
+	return ops->add_breakpoint(target, breakpoint);
+}
+
+int sh_hbc_remove_breakpoint(struct target *target,
+	struct breakpoint *breakpoint)
+{
+	struct sh_info *sh = target_to_sh(target);
+	const struct sh_hbc *hbc = &sh->hbc;
+	const struct sh_hbc_model_ops *ops = hbc->ops;
+
+	if (!hbc)
+		return ERROR_FAIL;
+
+	LOG_TARGET_DEBUG(target, "removing hw bp at 0x%08" TARGET_PRIxADDR, breakpoint->address);
+
+	return ops->remove_breakpoint(target, breakpoint);
 }
 
 int sh_hbc_add_watchpoint(struct target *target, struct watchpoint *watchpoint)
-{
-	return 0;
-}
-
-int sh_hbc_remove_breakpoint(struct target *target, struct breakpoint *breakpoint)
 {
 	return 0;
 }
