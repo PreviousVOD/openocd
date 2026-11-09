@@ -616,10 +616,6 @@ static int sh_examine_monitor_load_sect(struct target *target, uint32_t addr,
 			return ret;
 	}
 
-	ret = sh_udi_ase_load_end(&sh->udi);
-	if (ret != ERROR_OK)
-		return ret;
-
 	LOG_TARGET_DEBUG(target, "loaded size=%" PRIu32 ", ctrl=0x%08" PRIx32, size, ctrl);
 
 	return 0;
@@ -645,7 +641,16 @@ static int sh_examine_monitor_load(struct target *target)
 
 	LOG_TARGET_DEBUG(target, "monitor size=%ld", monitor_size);
 
-	int sect_id = 0;
+	struct sh_mon_section_info {
+		uint32_t addr;
+		uint32_t size;
+		uint32_t offs;
+	};
+
+	int section_count = 0;
+	struct sh_mon_section_info *section_list = NULL;
+
+	/* First pass: build the section list */
 	for (;;) {
 		uint8_t hdr[8];
 		if (fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr)) {
@@ -658,7 +663,7 @@ static int sh_examine_monitor_load(struct target *target)
 
 		LOG_TARGET_DEBUG(target,
 			"section %d addr=%08" PRIx32 ", size=%" PRIu32,
-			sect_id,
+			section_count,
 			sect_addr,
 			sect_size);
 
@@ -668,35 +673,114 @@ static int sh_examine_monitor_load(struct target *target)
 			break;
 		}
 
-		uint8_t *buf = calloc(1, sect_size);
-		if (!buf) {
+		struct sh_mon_section_info *nsi = realloc(section_list,
+				(section_count + 1) * sizeof(struct sh_mon_section_info));
+		if (!nsi) {
 			ret = ERROR_FAIL;
 			break;
 		}
 
-		if (fread(buf, 1, sect_size, fp) != sect_size) {
-			ret = ERROR_FAIL;
-			free(buf);
-			break;
-		}
+		nsi[section_count].addr = sect_addr;
+		nsi[section_count].size = sect_size;
+		nsi[section_count].offs = ftell(fp);
 
-		ret = sh_examine_monitor_load_sect(target, sect_addr, buf, sect_size);
-		if (ret != ERROR_OK) {
-			ret = ERROR_FAIL;
-			free(buf);
-			break;
-		}
+		section_list = nsi;
+		section_count++;
 
-		free(buf);
+		/* Step through next section header. */
+		fseek(fp, sect_size, SEEK_CUR);
 
 		if (ftell(fp) >= monitor_size)
 			break;	/* No more sections */
-
-		sect_id++;
 	}
 
-	fclose(fp);
+	if (ret != ERROR_OK)
+		goto free_list_exit;
 
+	size_t buf_size = 0;
+	uint8_t *buf = NULL;
+
+	/* Second pass: Merge sections. */
+	for (int i = 0; i < section_count; i++) {
+		struct sh_mon_section_info *si = &section_list[i];
+
+		if (i > 0) {
+			/* Check if the sections are contiguous, if not, pad the data to next
+			 * section */
+			struct sh_mon_section_info *psi = &section_list[i - 1];
+
+			const uint32_t psi_end = psi->addr + psi->size;
+			const uint32_t pad_size = si->addr - psi_end;
+
+			/* Sanity check 1: section overlap */
+			if (si->addr < psi_end) {
+				LOG_TARGET_ERROR(target,
+					"Malformed monitor image: section overlapped at %" PRIx32
+					".",
+					si->addr);
+
+				ret = ERROR_FAIL;
+				break;
+			}
+
+			if (si->addr > psi_end) {
+				/* Section need padding. */
+
+				/* Likely invalid pad size, the ASE memory is not that large. */
+				if (pad_size > 32 * 1024) {
+					ret = ERROR_FAIL;
+					break;
+				}
+
+				uint8_t *new_buf = realloc(buf, buf_size + pad_size);
+				if (!new_buf) {
+					ret = ERROR_FAIL;
+					break;
+				}
+
+				buf = new_buf;
+
+				memset(&buf[buf_size], 0xFF, pad_size);
+
+				buf_size += pad_size;
+			}
+		}
+
+		if (((uint64_t)si->addr + si->size) > UINT32_MAX) {
+			LOG_TARGET_ERROR(target, "Malformed monitor image: overflowed.");
+			ret = ERROR_FAIL;
+			break;
+		}
+
+		uint8_t *new_buf = realloc(buf, buf_size + si->size);
+		if (!new_buf) {
+			ret = ERROR_FAIL;
+			break;
+		}
+
+		buf = new_buf;
+
+		fseek(fp, si->offs, SEEK_SET);
+		if (fread(&buf[buf_size], 1, si->size, fp) != si->size) {
+			ret = ERROR_FAIL;
+			break;
+		}
+
+		buf_size += si->size;
+	}
+
+	if (ret != ERROR_OK)
+		goto free_buf_exit;
+
+	ret = sh_examine_monitor_load_sect(target, section_list[0].addr, buf, buf_size);
+
+free_buf_exit:
+	free(buf);
+
+free_list_exit:
+	free(section_list);
+
+	fclose(fp);
 	return ret;
 }
 
@@ -708,6 +792,10 @@ static int sh_examine_monitor_post(struct target *target)
 
 	if (loader > 4)
 		return ERROR_FAIL;
+
+	ret = sh_udi_ase_load_end(&sh->udi);
+	if (ret != ERROR_OK)
+		return ret;
 
 	if (loader == 1 || loader == 3) {
 		ret = sh_udi_reset_negate(&sh->udi);

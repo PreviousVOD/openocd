@@ -31,7 +31,7 @@
 #define SH_UDI_SDIR_OPC_ASE_LOAD        0x05	/* SDIR - Load binary to ASE memory address */
 #define SH_UDI_SDIR_OPC_RST_NEGATE      0x06	/* SDIR - Release H-UDI reset */
 #define SH_UDI_SDIR_OPC_RST_ASSERT      0x07	/* SDIR - Assert H-UDI reset */
-#define SH_UDI_SDIR_OPC_ASE_LOAD_END    0x08	/* SDIR - End the load of the ASE binary */
+#define SH_UDI_SDIR_OPC_ASE_BOOT        0x08	/* SDIR - Boot ASE monitor */
 #define SH_UDI_SDIR_OPC_IRQ             0x0B	/* SDIR - Trigger an H-UDI interrupt */
 #define SH_UDI_SDIR_OPC_BREAK           0x0C	/* SDIR - Trigger an H-UDI break (to ASE monitor) */
 #define SH_UDI_SDIR_OPC_BREAK_FORCED    0x0D	/* SDIR - Forced H-UDI break - SH-2 only */
@@ -201,7 +201,7 @@ int sh_udi_ase_load_start(struct sh_udi *udi)
 
 int sh_udi_ase_load_end(struct sh_udi *udi)
 {
-	return sh_udi_write_ir(udi, SH_UDI_SDIR_ENCODE(ASE_LOAD_END), NULL);
+	return sh_udi_write_ir(udi, SH_UDI_SDIR_ENCODE(ASE_BOOT), NULL);
 }
 
 int sh_udi_interrupt(struct sh_udi *udi)
