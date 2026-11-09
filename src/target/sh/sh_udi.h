@@ -19,6 +19,7 @@ int sh_udi_exchange_data_nowait(struct sh_udi *udi, uint32_t out, uint32_t *in);
 int sh_udi_recover(struct sh_udi *udi);
 int sh_udi_reset_negate(struct sh_udi *udi);
 int sh_udi_reset_assert(struct sh_udi *udi);
+int sh_udi_bypass(struct sh_udi *udi);
 int sh_udi_idcode(struct sh_udi *udi, uint32_t *idcode);
 int sh_udi_ase_load_start(struct sh_udi *udi);
 int sh_udi_ase_load_end(struct sh_udi *udi);

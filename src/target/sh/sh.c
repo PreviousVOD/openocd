@@ -34,11 +34,11 @@ void sh_memory_store(struct target *target, uint8_t *buffer, uint32_t size,
 			break;
 
 		case 2:
-			h_u16_to_be(buffer, value);
+			target_buffer_set_u16(target, buffer, value);
 			break;
 
 		case 4:
-			h_u32_to_be(buffer, value);
+			target_buffer_set_u32(target, buffer, value);
 			break;
 
 		default:
@@ -55,11 +55,11 @@ void sh_memory_load(struct target *target, const uint8_t *buffer, uint32_t size,
 			break;
 
 		case 2:
-			*value = be_to_h_u16(buffer) << 16;
+			*value = target_buffer_get_u16(target, buffer) << 16;
 			break;
 
 		case 4:
-			*value = be_to_h_u32(buffer);
+			*value = target_buffer_get_u32(target, buffer);
 			break;
 
 		default:
@@ -353,6 +353,18 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 		sh->opt.ase_boot.u = val_num;
 
 		LOG_TARGET_DEBUG(target, "boot=%08" PRIx32, sh->opt.ase_boot.u);
+
+		return JIM_OK;
+	}
+
+	if (!strcmp(arg, "-noid")) {
+		e= jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		sh->opt.no_idcode = true;
+
+		LOG_TARGET_DEBUG(target, "No IDCODE present.");
 
 		return JIM_OK;
 	}
@@ -825,11 +837,18 @@ static int sh_examine(struct target *target)
 		sh->opt.ase_boot.loader,
 		sh->opt.ase_boot.packer);
 
-	ret = sh_udi_idcode(&sh->udi, &idcode);
-	if (ret != ERROR_OK)
-		return ret;
+	if (sh->opt.no_idcode) {
+		ret = sh_udi_bypass(&sh->udi);
+		if (ret != ERROR_OK)
+			return ret;
 
-	LOG_TARGET_DEBUG(target, "udi idcode=0x%08" PRIx32, idcode);
+	} else {
+		ret = sh_udi_idcode(&sh->udi, &idcode);
+		if (ret != ERROR_OK)
+			return ret;
+
+		LOG_TARGET_DEBUG(target, "udi idcode=0x%08" PRIx32, idcode);
+	}
 
 	ret = sh_examine_monitor_pre(target);
 	if (ret != ERROR_OK)
@@ -1103,7 +1122,7 @@ static int sh_write_memory(struct target *target,
 		return ERROR_COMMAND_ARGUMENT_OVERFLOW;
 
 	if (count == 1) {
-		uint32_t val;
+		uint32_t val = 0;
 		sh_memory_load(target, buffer, size, &val);
 
 		ret = sh_mon_write_memory(target, address, size, val);

@@ -179,6 +179,11 @@ int sh_udi_reset_assert(struct sh_udi *udi)
 	return sh_udi_write_ir(udi, SH_UDI_SDIR_ENCODE(RST_ASSERT), NULL);
 }
 
+int sh_udi_bypass(struct sh_udi *udi)
+{
+	return sh_udi_write_ir(udi, SH_UDI_SDIR_ENCODE(BYPASS), NULL);
+}
+
 int sh_udi_idcode(struct sh_udi *udi, uint32_t *idcode)
 {
 	int ret;
