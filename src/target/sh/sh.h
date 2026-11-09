@@ -39,6 +39,8 @@ struct sh_reg {
 struct sh_opt {
 	char *monitor;
 
+	bool no_idcode;
+
 	union {
 		uint32_t u;
 		struct {
