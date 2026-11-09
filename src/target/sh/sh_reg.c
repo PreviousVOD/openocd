@@ -14,6 +14,30 @@
 
 #define SH_REG_ACC_SEQ_LEN 16
 
+/*
+ * sts fpscr, r2
+ * mov #0x10, r1
+ * shll16 r1
+ * not r1, r1
+ * and r2, r1
+ * lds r1, fpscr
+ * fmov.s frN, @r4 [OR] fmov.s @r4, frN
+ * lds r2, fpscr
+ */
+#define SH_REG_INDIRECT_ACC_SEQ_FG(in)          \
+	{                                       \
+		0x026A, 0xE110, 0x4128, 0x6117, \
+		0x2129, 0x416A, in, 0x426A,     \
+	}
+#define SH_REG_INDIRECT_ACC_SEQ_FG_LEN 8
+#define SH_REG_INDIRECT_ACC_ENTRY_FG(rd, wr)              \
+	{                                                 \
+		.rd_len = SH_REG_INDIRECT_ACC_SEQ_FG_LEN, \
+		.rd_seq = SH_REG_INDIRECT_ACC_SEQ_FG(rd), \
+		.wr_len = SH_REG_INDIRECT_ACC_SEQ_FG_LEN, \
+		.wr_seq = SH_REG_INDIRECT_ACC_SEQ_FG(wr)  \
+	}
+
 #define SH_REG_GROUP_ENTRY(x)                   \
 	{                                       \
 		.regs = x,                      \
@@ -264,23 +288,22 @@ static const struct sh_reg_info sh_regs_fs[] = {
 };
 
 static const struct sh_reg_acc_indirect_info sh_regs_acc_fg[] = {
-	/*              fmov.s frN, @r4                  fmov.s @r4, frN */
-	{.rd_len = 1, .rd_seq = {0xF40A}, .wr_len = 1, .wr_seq = {0xF048}},
-	{.rd_len = 1, .rd_seq = {0xF41A}, .wr_len = 1, .wr_seq = {0xF148}},
-	{.rd_len = 1, .rd_seq = {0xF42A}, .wr_len = 1, .wr_seq = {0xF248}},
-	{.rd_len = 1, .rd_seq = {0xF43A}, .wr_len = 1, .wr_seq = {0xF348}},
-	{.rd_len = 1, .rd_seq = {0xF44A}, .wr_len = 1, .wr_seq = {0xF448}},
-	{.rd_len = 1, .rd_seq = {0xF45A}, .wr_len = 1, .wr_seq = {0xF548}},
-	{.rd_len = 1, .rd_seq = {0xF46A}, .wr_len = 1, .wr_seq = {0xF648}},
-	{.rd_len = 1, .rd_seq = {0xF47A}, .wr_len = 1, .wr_seq = {0xF748}},
-	{.rd_len = 1, .rd_seq = {0xF48A}, .wr_len = 1, .wr_seq = {0xF848}},
-	{.rd_len = 1, .rd_seq = {0xF49A}, .wr_len = 1, .wr_seq = {0xF948}},
-	{.rd_len = 1, .rd_seq = {0xF4AA}, .wr_len = 1, .wr_seq = {0xFA48}},
-	{.rd_len = 1, .rd_seq = {0xF4BA}, .wr_len = 1, .wr_seq = {0xFB48}},
-	{.rd_len = 1, .rd_seq = {0xF4CA}, .wr_len = 1, .wr_seq = {0xFC48}},
-	{.rd_len = 1, .rd_seq = {0xF4DA}, .wr_len = 1, .wr_seq = {0xFD48}},
-	{.rd_len = 1, .rd_seq = {0xF4EA}, .wr_len = 1, .wr_seq = {0xFE48}},
-	{.rd_len = 1, .rd_seq = {0xF4FA}, .wr_len = 1, .wr_seq = {0xFF48}},
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF40A, 0xF048),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF41A, 0xF148),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF42A, 0xF248),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF43A, 0xF348),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF44A, 0xF448),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF45A, 0xF548),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF46A, 0xF648),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF47A, 0xF748),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF48A, 0xF848),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF49A, 0xF948),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF4AA, 0xFA48),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF4BA, 0xFB48),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF4CA, 0xFC48),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF4DA, 0xFD48),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF4EA, 0xFE48),
+	SH_REG_INDIRECT_ACC_ENTRY_FG(0xF4FA, 0xFF48),
 };
 
 static const struct sh_reg_info sh_regs_fg[] = {
@@ -319,6 +342,8 @@ static const struct sh_reg_group_info sh_reg_group_sh2a[] = {
 static const struct sh_reg_group_info sh_reg_group_sh4[] = {
 	SH_REG_GROUP_ENTRY(sh_regs_gs),
 	SH_REG_GROUP_ENTRY(sh_regs_sh2),
+	SH_REG_GROUP_ENTRY(sh_regs_fs),
+	SH_REG_GROUP_ENTRY(sh_regs_fg),
 	/* TODO: SH3 / SH4 / ... */
 };
 
@@ -467,6 +492,12 @@ static int sh_reg_get_indirect(struct reg *reg)
 		 * 64-bit registers cannot be accessed using a single instruction,
 		 * do twice with MSB first
 		 */
+
+		if (reg->size == 32) {
+			ret = sh_mon_exec_seq(target, acc->rd_seq, acc->rd_len, 0, &value[0]);
+			if (ret != ERROR_OK)
+				return ret;
+		}
 	}
 
 	uint64_t value64 = ((uint64_t)value[0] << 32) | value[1];
@@ -523,6 +554,12 @@ static int sh_reg_set_indirect(struct reg *reg, uint8_t *buf)
 		 * 64-bit registers cannot be accessed using a single instruction,
 		 * do twice with MSB first
 		 */
+
+		if (reg->size == 32) {
+			ret = sh_mon_exec_seq(target, acc->wr_seq, acc->wr_len, value[0], NULL);
+			if (ret != ERROR_OK)
+				return ret;
+		}
 	}
 
 	/* So we don't need to switch case again */
