@@ -325,6 +325,16 @@ static const struct sh_reg_info sh_regs_fg[] = {
 	SH_REG_INDIRECT_ENTRY("fr15", ALL, IEEE_SINGLE, 40, &sh_regs_acc_fg[15]),
 };
 
+static const struct sh_reg_acc_indirect_info sh_regs_acc_sh3[] = {
+	{.rd_len = 1, .rd_seq = {0x4533}, .wr_len = 1, .wr_seq = {0x4437}},
+	{.rd_len = 1, .rd_seq = {0x4543}, .wr_len = 1, .wr_seq = {0x4447}},
+};
+
+static const struct sh_reg_info sh_regs_sh3[] = {
+	SH_REG_INDIRECT_ENTRY("ssr", ALL, UINT32, 41, &sh_regs_acc_sh3[0]),
+	SH_REG_INDIRECT_ENTRY("spc", ALL, UINT32, 42, &sh_regs_acc_sh3[1]),
+};
+
 static const struct sh_reg_group_info sh_reg_group_sh[] = {
 	SH_REG_GROUP_ENTRY(sh_regs_gs),
 	SH_REG_GROUP_ENTRY(sh_regs_sh2),
@@ -344,6 +354,7 @@ static const struct sh_reg_group_info sh_reg_group_sh4[] = {
 	SH_REG_GROUP_ENTRY(sh_regs_sh2),
 	SH_REG_GROUP_ENTRY(sh_regs_fs),
 	SH_REG_GROUP_ENTRY(sh_regs_fg),
+	SH_REG_GROUP_ENTRY(sh_regs_sh3),
 	/* TODO: SH3 / SH4 / ... */
 };
 
