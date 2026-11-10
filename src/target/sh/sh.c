@@ -20,6 +20,8 @@
 #define SH_MONITOR_TIMEOUT_MS   1000
 #define SH_UDI_TIMEOUT_MS       1000
 
+#define SH_MON_REG_SR_INDEX 8
+
 struct sh_info *target_to_sh(const struct target *target)
 {
 	return (struct sh_info *)target->arch_info;
@@ -130,6 +132,8 @@ static int sh_break_check(struct target *target, uint32_t timeout_ms)
 {
 	int ret;
 
+	struct sh_info *sh = target_to_sh(target);
+
 	enum sh_mon_break_reason reason;
 	enum target_event next_event;
 
@@ -144,7 +148,6 @@ static int sh_break_check(struct target *target, uint32_t timeout_ms)
 
 	/* Got break */
 
-
 	if (target->state == TARGET_DEBUG_RUNNING)
 		next_event = TARGET_EVENT_DEBUG_HALTED;
 	else
@@ -153,6 +156,11 @@ static int sh_break_check(struct target *target, uint32_t timeout_ms)
 	target->state = TARGET_HALTED;
 
 	LOG_TARGET_DEBUG(target, "break reached, reason=%d", reason);
+
+	/* Cache SR on each break, this will be used to determine the register bank */
+	ret = sh_mon_read_core_reg(target, SH_MON_REG_SR_INDEX, &sh->sr_break);
+	if (ret != ERROR_OK)
+		return ret;
 
 	switch (reason){
 		case SH_MON_BREAK_SOFT: {
@@ -875,6 +883,11 @@ static int sh_examine(struct target *target)
 
 	LOG_TARGET_INFO(target, "Monitor version: 0x%08" PRIx32, version);
 
+	/* Cache SR on each break, this will be used to determine the register bank */
+	ret = sh_mon_read_core_reg(target, SH_MON_REG_SR_INDEX, &sh->sr_break);
+	if (ret != ERROR_OK)
+		return ret;
+
 	ret = sh_hbc_init(target);
 	if (ret != ERROR_OK)
 		return ret;
@@ -1070,6 +1083,11 @@ static int sh_step(struct target *target,
 
 		goto clear_step_exit;
 	}
+
+	/* Cache SR on each break, this will be used to determine the register bank */
+	ret = sh_mon_read_core_reg(target, SH_MON_REG_SR_INDEX, &sh->sr_break);
+	if (ret != ERROR_OK)
+		goto clear_step_exit;
 
 	ret = sh_hbc_post_step(target);
 	if (ret != ERROR_OK)

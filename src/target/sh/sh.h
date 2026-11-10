@@ -73,6 +73,8 @@ struct sh_info {
 
 	struct sh_reg *arch_reg;
 	uint32_t arch_reg_len;
+
+	uint32_t sr_break;
 };
 
 struct sh_info *target_to_sh(const struct target *target);
