@@ -21,6 +21,7 @@
 #define SH_MONITOR_TIMEOUT_MS   1000
 #define SH_UDI_TIMEOUT_MS       1000
 
+
 struct sh_info *target_to_sh(const struct target *target)
 {
 	return (struct sh_info *)target->arch_info;
@@ -451,6 +452,32 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 		return JIM_OK;
 	}
 
+	if (!strcmp(arg, "-cpu_boot")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc == 0) {
+			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv, "-cpu_boot ?0/1/2");
+			return JIM_ERR;
+		}
+
+		e = jim_getopt_wide(goi, &val_num);
+		if (e != JIM_OK)
+			return e;
+
+		if (val_num > 2) {
+			LOG_TARGET_ERROR(target, "Invalid cpu_boot, valid values 0/1/2.");
+			return JIM_ERR;
+		}
+
+		sh->opt.cpu_boot = val_num;
+
+		LOG_TARGET_DEBUG(target, "cpu_boot=%" PRIu32, sh->opt.cpu_boot);
+
+		return JIM_OK;
+	}
+
 	if (!strcmp(arg, "-break")) {
 		e = jim_getopt_string(goi, &arg, NULL);
 		if (e != JIM_OK)
@@ -601,7 +628,64 @@ static int sh_init_target(struct command_context *cmd_ctx,
 	return sh_reg_setup_cache(target);
 }
 
-static int sh_examine_monitor_pre(struct target *target)
+static int sh_get_boot_vectors(struct target *target)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
+	const uint32_t reg_boot_mode = 0xFFFE1810U;
+
+	switch (sh->opt.cpu_boot) {
+		case 0: {
+			ret = sh_mem_read32(target, 0, &sh->pc_reset);
+			if (ret != ERROR_OK)
+				return ret;
+
+			ret = sh_mem_read32(target, 4, &sh->sp_reset);
+			if (ret != ERROR_OK)
+				return ret;
+
+			break;
+		}
+
+		case 1: {
+			sh->pc_reset = 0xA0000000;
+			sh->sp_reset = 0;
+
+			break;
+		}
+
+		case 2: {
+			uint32_t boot_mode;
+
+			ret = sh_mem_read32(target, reg_boot_mode, &boot_mode);
+			if (ret != ERROR_OK)
+				return ret;
+
+			uint32_t vector_base = 0;
+
+			if ((boot_mode & 0x03) != 0)
+				vector_base = 0xA0000000;
+
+			ret = sh_mem_read32(target, vector_base, &sh->pc_reset);
+			if (ret != ERROR_OK)
+				return ret;
+
+			ret= sh_mem_read32(target, (vector_base + 4), &sh->sp_reset);
+			if (ret != ERROR_OK)
+				return ret;
+
+			break;
+		}
+
+		default:
+			return ERROR_FAIL;
+	}
+
+	return ERROR_OK;
+}
+
+static int sh_monitor_boot_pre(struct target *target)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
@@ -667,7 +751,7 @@ static int sh_examine_monitor_pre(struct target *target)
 	return 0;
 }
 
-static uint32_t sh_examine_sect_pack(struct target *target, uint32_t addr,
+static uint32_t sh_monitor_boot_sect_pack(struct target *target, uint32_t addr,
 	uint32_t size)
 {
 	struct sh_info *sh = target_to_sh(target);
@@ -686,7 +770,7 @@ static uint32_t sh_examine_sect_pack(struct target *target, uint32_t addr,
 	}
 }
 
-static int sh_examine_monitor_load_sect(struct target *target, uint32_t addr,
+static int sh_monitor_boot_load_sect(struct target *target, uint32_t addr,
 	const uint8_t *data, uint32_t size)
 {
 	int ret;
@@ -696,7 +780,7 @@ static int sh_examine_monitor_load_sect(struct target *target, uint32_t addr,
 	if (ret != ERROR_OK)
 		return ret;
 
-	uint32_t ctrl = sh_examine_sect_pack(target, addr, size);
+	uint32_t ctrl = sh_monitor_boot_sect_pack(target, addr, size);
 
 	ret = sh_udi_exchange_data_nowait(&sh->udi, ctrl, NULL);
 	if (ret != ERROR_OK)
@@ -715,7 +799,7 @@ static int sh_examine_monitor_load_sect(struct target *target, uint32_t addr,
 	return 0;
 }
 
-static int sh_examine_monitor_load(struct target *target)
+static int sh_monitor_boot_load(struct target *target)
 {
 	int ret = 0;
 	struct sh_info *sh = target_to_sh(target);
@@ -866,7 +950,7 @@ static int sh_examine_monitor_load(struct target *target)
 	if (ret != ERROR_OK)
 		goto free_buf_exit;
 
-	ret = sh_examine_monitor_load_sect(target, section_list[0].addr, buf, buf_size);
+	ret = sh_monitor_boot_load_sect(target, section_list[0].addr, buf, buf_size);
 
 free_buf_exit:
 	free(buf);
@@ -878,7 +962,7 @@ free_list_exit:
 	return ret;
 }
 
-static int sh_examine_monitor_post(struct target *target)
+static int sh_monitor_boot_post(struct target *target)
 {
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
@@ -898,6 +982,61 @@ static int sh_examine_monitor_post(struct target *target)
 	}
 
 	return 0;
+}
+
+static int sh_monitor_boot(struct target *target)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+
+	ret = sh_monitor_boot_pre(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_monitor_boot_load(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_monitor_boot_post(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_mon_break_check(target, NULL, sh->timeout_ms);
+	if (ret != ERROR_OK)
+		return ret;
+
+	/* After initial monitor boot, we are now in monitor's command handler. */
+
+	if (target->state == TARGET_UNKNOWN)
+		target->debug_reason = DBG_REASON_DBGRQ;
+
+	target->state = TARGET_HALTED;
+
+	uint32_t version;
+	ret = sh_mon_get_version(target, &version);
+	if (ret != ERROR_OK)
+		return ret;
+
+	LOG_TARGET_INFO(target, "Monitor version: 0x%08" PRIx32, version);
+
+	ret = sh_hbc_init(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret= sh_get_boot_vectors(target);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_reg_set_pc(target, sh->pc_reset);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_reg_set_sp(target, sh->sp_reset);
+	if (ret != ERROR_OK)
+		return ret;
+
+	/* Cache SR on each break, this will be used to determine the register bank */
+	return sh_reg_get_sr(target, &sh->sr_break);
 }
 
 static int sh_examine(struct target *target)
@@ -932,60 +1071,58 @@ static int sh_examine(struct target *target)
 		LOG_TARGET_DEBUG(target, "udi idcode=0x%08" PRIx32, idcode);
 	}
 
-	ret = sh_examine_monitor_pre(target);
-	if (ret != ERROR_OK)
-		return ret;
-
-	ret = sh_examine_monitor_load(target);
-	if (ret != ERROR_OK)
-		return ret;
-
-	ret = sh_examine_monitor_post(target);
-	if (ret != ERROR_OK)
-		return ret;
-
-	ret = sh_mon_break_check(target, NULL, sh->timeout_ms);
-	if (ret != ERROR_OK)
-		return ret;
-
-	/* After initial startup check, we are now in monitor's command handler. */
-
-	if (target->state == TARGET_UNKNOWN)
-		target->debug_reason = DBG_REASON_DBGRQ;
-
-	target->state = TARGET_HALTED;
-
-	uint32_t version;
-	ret = sh_mon_get_version(target, &version);
-	if (ret != ERROR_OK)
-		return ret;
-
-	LOG_TARGET_INFO(target, "Monitor version: 0x%08" PRIx32, version);
-
-	ret = sh_hbc_init(target);
-	if (ret != ERROR_OK)
-		return ret;
-
-	/* Cache SR on each break, this will be used to determine the register bank */
-	return sh_reg_get_sr(target, &sh->sr_break);
+	return sh_monitor_boot(target);
 }
 
 static int sh_assert_reset(struct target *target)
 {
-	LOG_TARGET_DEBUG(target, "Assert reset");
-
 	struct sh_info *sh = target_to_sh(target);
 
-	return sh_udi_reset_assert(&sh->udi);
+	LOG_TARGET_DEBUG(target, "Assert reset");
+
+	target->state = TARGET_RESET;
+
+	register_cache_invalidate(sh->reg_cache);
+
+	return ERROR_OK;
 }
 
 static int sh_negate_reset(struct target *target)
 {
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+	struct breakpoint *breakpoint = target->breakpoints;
+
+	enum target_event next_event = TARGET_EVENT_HALTED;
+
 	LOG_TARGET_DEBUG(target, "Negate reset");
 
-	struct sh_info *sh = target_to_sh(target);
+	ret = sh_monitor_boot(target);
+	if (ret != ERROR_OK)
+		return ret;
 
-	return sh_udi_reset_negate(&sh->udi);
+	target->debug_reason = DBG_REASON_DBGRQ;
+
+	/* mark all hardware breakpoints as unset */
+	while (breakpoint) {
+		if (breakpoint->type == BKPT_HARD)
+			breakpoint->is_set = false;
+		breakpoint = breakpoint->next;
+	}
+
+	if (!target->reset_halt) {
+		ret = sh_mon_go(target);
+		if (ret != ERROR_OK)
+			return ret;
+
+		target->state = TARGET_RUNNING;
+		target->debug_reason = DBG_REASON_NOTHALTED;
+		next_event = TARGET_EVENT_RESUMED;
+
+		register_cache_invalidate(sh->reg_cache);
+	}
+
+	return target_call_event_callbacks(target, next_event);
 }
 
 static int sh_halt_break_sequence(struct target *target)
@@ -1273,6 +1410,11 @@ skip_restore:
 
 static int sh_add_breakpoint(struct target *target, struct breakpoint *breakpoint)
 {
+	if (breakpoint->is_set) {
+		LOG_TARGET_WARNING(target, "breakpoint is already set.");
+		return ERROR_OK;
+	}
+
 	switch (breakpoint->type) {
 		case BKPT_HARD:
 			return sh_hbc_add_breakpoint(target, breakpoint);
@@ -1287,6 +1429,11 @@ static int sh_add_breakpoint(struct target *target, struct breakpoint *breakpoin
 
 static int sh_remove_breakpoint(struct target *target, struct breakpoint *breakpoint)
 {
+	if (!breakpoint->is_set) {
+		LOG_TARGET_WARNING(target, "breakpoint is not set.");
+		return ERROR_OK;
+	}
+
 	switch (breakpoint->type) {
 		case BKPT_HARD:
 			return sh_hbc_remove_breakpoint(target, breakpoint);

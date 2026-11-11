@@ -41,6 +41,8 @@ struct sh_opt {
 
 	bool no_idcode;
 
+	uint32_t cpu_boot;
+
 	union {
 		uint32_t u;
 		struct {
@@ -80,6 +82,9 @@ struct sh_info {
 	uint32_t arch_reg_len;
 
 	uint32_t sr_break;
+
+	uint32_t pc_reset;
+	uint32_t sp_reset;
 };
 
 struct sh_info *target_to_sh(const struct target *target);
