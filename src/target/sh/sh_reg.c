@@ -1272,52 +1272,59 @@ int sh_reg_build_gdb_list_general(struct target *target, struct reg ***reg_list,
 	return 0;
 }
 
-int sh_reg_set_pc(struct target *target, uint32_t pc)
+static int sh_reg_set_named(struct target *target, const char *name, uint32_t value)
 {
 	struct sh_info *sh = target_to_sh(target);
-	struct reg *reg_pc = register_get_by_name(sh->reg_cache, "pc", false);
+	struct reg *reg_named = register_get_by_name(sh->reg_cache, name, false);
 
-	if (!reg_pc)
+	if (!reg_named)
 		return ERROR_FAIL;
 
 	uint8_t buf[4];
-	buf_set_u32(buf, 0, 32, pc);
+	buf_set_u32(buf, 0, 32, value);
 
-	return sh_reg_set(reg_pc, buf);
+	return sh_reg_set(reg_named, buf);
+}
+
+static int sh_reg_get_named(struct target *target, const char *name, uint32_t *value)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+	struct reg *reg_named = register_get_by_name(sh->reg_cache, name, false);
+
+	if (!reg_named)
+		return ERROR_FAIL;
+
+	ret = sh_reg_get(reg_named);
+	if (ret != ERROR_OK)
+		return ret;
+
+	*value = buf_get_u32(reg_named->value, 0, 32);
+
+	return 0;
+}
+
+int sh_reg_set_pc(struct target *target, uint32_t pc)
+{
+	return sh_reg_set_named(target, "pc", pc);
 }
 
 int sh_reg_get_pc(struct target *target, uint32_t *pc)
 {
-	int ret;
-	struct sh_info *sh = target_to_sh(target);
-	struct reg *reg_pc = register_get_by_name(sh->reg_cache, "pc", false);
+	return sh_reg_get_named(target, "pc", pc);
+}
 
-	if (!reg_pc)
-		return ERROR_FAIL;
+int sh_reg_set_sp(struct target *target, uint32_t sp)
+{
+	return sh_reg_set_named(target, "r15", sp);
+}
 
-	ret = sh_reg_get(reg_pc);
-	if (ret != ERROR_OK)
-		return ret;
-
-	*pc = buf_get_u32(reg_pc->value, 0, 32);
-
-	return 0;
+int sh_reg_get_sp(struct target *target, uint32_t *sp)
+{
+	return sh_reg_get_named(target, "r15", sp);
 }
 
 int sh_reg_get_sr(struct target *target, uint32_t *sr)
 {
-	int ret;
-	struct sh_info *sh = target_to_sh(target);
-	struct reg *reg_sr = register_get_by_name(sh->reg_cache, "sr", false);
-
-	if (!reg_sr)
-		return ERROR_FAIL;
-
-	ret = sh_reg_get(reg_sr);
-	if (ret != ERROR_OK)
-		return ret;
-
-	*sr = buf_get_u32(reg_sr->value, 0, 32);
-
-	return 0;
+	return sh_reg_get_named(target, "sr", sr);
 }

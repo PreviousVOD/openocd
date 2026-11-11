@@ -93,14 +93,16 @@ static int sh_hbc_ops_2a_init(struct target *target)
 	int ret;
 	struct sh_info *sh = target_to_sh(target);
 
-	struct sh_hbc_model_state *st = malloc(sizeof(struct sh_hbc_model_state));
-	if (!st)
-		return ERROR_FAIL;
+	if (!sh->hbc.state) {
+		struct sh_hbc_model_state *st = malloc(sizeof(struct sh_hbc_model_state));
+		if (!st)
+			return ERROR_FAIL;
 
-	memset(st, 0, sizeof(struct sh_hbc_model_state));
+		memset(st, 0, sizeof(struct sh_hbc_model_state));
 
-	sh->hbc.state = st;
-	st->option.v = sh->opt.hbc_arg;
+		sh->hbc.state = st;
+		st->option.v = sh->opt.hbc_arg;
+	}
 
 	ret = sh_hbc_ops_2a_dump_regs(target);
 	if (ret != ERROR_OK)
