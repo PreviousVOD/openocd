@@ -36,6 +36,9 @@
 #define SH_HBC_2A_REG_BRCR_PCB      5U
 #define SH_HBC_2A_REG_BRENR_CHN     0U
 
+#define SH_HBC_2A_BAR_INVALID UINT32_MAX
+#define SH_HBC_2A_BAMR_ANY    UINT32_MAX
+
 #define SH_HBC_REG(x) ((uint32_t )(SH_HBC_2A_BASE + SH_HBC_2A_REG_OFFS_ ## x))
 
 /*
@@ -112,6 +115,19 @@ static int sh_hbc_ops_2a_init(struct target *target)
 	if (ret != ERROR_OK)
 		return ret;
 
+	for (uint8_t ch = 0; ch < SH_HBC_2A_MAX_CHANNELS; ch++) {
+		const uint32_t bar = SH_HBC_REG(BAR(ch));
+		const uint32_t bamr = SH_HBC_REG(BAMR(ch));
+
+		ret = sh_hbc_reg_write32(target, bamr, 0U);
+		if (ret != ERROR_OK)
+			return ret;
+
+		ret = sh_hbc_reg_write32(target, bar, SH_HBC_2A_BAR_INVALID);
+		if (ret != ERROR_OK)
+			return ret;
+	}
+
 	return 0;
 }
 
@@ -130,7 +146,7 @@ static int sh_hbc_ops_2a_step(struct target *target)
 	if (ret != ERROR_OK)
 		return ret;
 
-	ret = sh_hbc_reg_write32(target, bamr, 0xFFFFFFFFU);
+	ret = sh_hbc_reg_write32(target, bamr, SH_HBC_2A_BAMR_ANY);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -145,6 +161,8 @@ static int sh_hbc_ops_2a_post_step(struct target *target)
 {
 	int ret;
 
+	const uint32_t bar = SH_HBC_REG(BAR(SH_HBC_2A_CHANNEL_STEP));
+	const uint32_t bamr = SH_HBC_REG(BAMR(SH_HBC_2A_CHANNEL_STEP));
 	const uint32_t brcr = SH_HBC_REG(BRCR);
 	const uint32_t pcb = BIT(SH_HBC_2A_CHANNEL_STEP + SH_HBC_2A_REG_BRCR_PCB);
 	const uint32_t brenr = SH_HBC_REG(BRENR);
@@ -163,7 +181,16 @@ static int sh_hbc_ops_2a_post_step(struct target *target)
 	if (ret != ERROR_OK)
 		return ret;
 
-	return 0;
+	ret = sh_hbc_reg_write32(target, bar, SH_HBC_2A_BAR_INVALID);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_hbc_reg_write32(target, bamr, 0U);
+	if (ret != ERROR_OK)
+		return ret;
+
+
+	return ERROR_OK;
 }
 
 static int sh_hbc_ops_2a_add_bp(struct target *target, struct breakpoint *breakpoint)
@@ -191,8 +218,13 @@ static int sh_hbc_ops_2a_add_bp(struct target *target, struct breakpoint *breakp
 
 	/* We have a breakpoint. Configure it. */
 	const uint32_t bar = SH_HBC_REG(BAR(bpid));
+	const uint32_t bamr = SH_HBC_REG(BAMR(bpid));
 
 	ret = sh_hbc_reg_write32(target, bar, breakpoint->address);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_hbc_reg_write32(target, bamr, 0U);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -211,7 +243,29 @@ static int sh_hbc_ops_2a_remove_bp(struct target *target, struct breakpoint *bre
 
 	const uint8_t bpid = breakpoint->number;
 
+	const uint32_t bar = SH_HBC_REG(BAR(bpid));
+	const uint32_t bamr = SH_HBC_REG(BAMR(bpid));
+	const uint32_t ccmfr = SH_HBC_REG(CCMFR);
+
 	ret = sh_hbc_reg_clear32(target, SH_HBC_REG(BRENR), BIT(bpid));
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_hbc_reg_write32(target, bar, SH_HBC_2A_BAR_INVALID);
+	if (ret != ERROR_OK)
+		return ret;
+
+	ret = sh_hbc_reg_write32(target, bamr, 0U);
+	if (ret != ERROR_OK)
+		return ret;
+
+	/*
+	 * Handle the condition when a breakpoint is set on the delay slot.
+	 * The breakpoint will be triggered at the branch destination, not the exact breakpoint.
+	 * post_bp will never be executed on that, so clearing the CCMFR anyway here.
+	 */
+
+	ret = sh_hbc_reg_write32(target, ccmfr, 0U);
 	if (ret != ERROR_OK)
 		return ret;
 

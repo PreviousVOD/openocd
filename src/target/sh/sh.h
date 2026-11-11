@@ -51,6 +51,11 @@ struct sh_opt {
 	} ase_boot;
 	uint32_t ase_break;
 
+	bool has_hsram;
+	uint32_t hsram_base;
+	uint32_t hsram_size;
+	uint32_t hsram_page;
+
 	enum sh_reg_model reg_model;
 	uint32_t reg_banks;
 
