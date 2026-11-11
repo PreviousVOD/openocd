@@ -12,6 +12,7 @@
 #include <target/breakpoints.h>
 
 #include "sh.h"
+#include "sh_mem.h"
 #include "sh_reg.h"
 
 /* WARNING: SH architecture is bi-endian (run-time selected by MD pins), need to consider supporting
@@ -19,8 +20,6 @@
 
 #define SH_MONITOR_TIMEOUT_MS   1000
 #define SH_UDI_TIMEOUT_MS       1000
-
-#define SH_MON_REG_SR_INDEX 8
 
 struct sh_info *target_to_sh(const struct target *target)
 {
@@ -53,11 +52,11 @@ void sh_memory_load(struct target *target, const uint8_t *buffer, uint32_t size,
 {
 	switch (size) {
 		case 1:
-			*value = buffer[0] << 24;
+			*value = (uint32_t)buffer[0] << 24;
 			break;
 
 		case 2:
-			*value = target_buffer_get_u16(target, buffer) << 16;
+			*value = (uint32_t)target_buffer_get_u16(target, buffer) << 16;
 			break;
 
 		case 4:
@@ -158,7 +157,7 @@ static int sh_break_check(struct target *target, uint32_t timeout_ms)
 	LOG_TARGET_DEBUG(target, "break reached, reason=%d", reason);
 
 	/* Cache SR on each break, this will be used to determine the register bank */
-	ret = sh_mon_read_core_reg(target, SH_MON_REG_SR_INDEX, &sh->sr_break);
+	ret = sh_reg_get_sr(target, &sh->sr_break);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -255,6 +254,45 @@ static int sh_set_hbc_model(struct target *target, const char *hbc_model)
 		if (strcmp(hbc_model, hm) == 0)
 			return sh_hbc_configure(target, i);
 	}
+
+	return ERROR_FAIL;
+}
+
+static int sh_set_hsram_params(struct target *target, uint32_t base, uint32_t size, uint32_t page)
+{
+	struct sh_info *sh = target_to_sh(target);
+
+	sh->opt.has_hsram = false;
+
+	if (((uint64_t)base + size) > UINT32_MAX)
+		goto err_exit;
+
+	if (page == 0)
+		goto err_exit;
+
+	if ((page & (page - 1)) != 0)
+		goto err_exit;
+
+	if ((base % page) != 0)
+		goto err_exit;
+
+	if ((size % page) != 0)
+		goto err_exit;
+
+	sh->opt.hsram_base = base;
+	sh->opt.hsram_size = size;
+	sh->opt.hsram_page = page;
+
+	sh->opt.has_hsram = true;
+
+	return ERROR_OK;
+
+err_exit:
+	LOG_TARGET_ERROR(target,
+		"Invalid HSRAM parameters: base=0x%08" PRIx32 ", size=%" PRIu32 ", page=%" PRIu32,
+		base,
+		size,
+		page);
 
 	return ERROR_FAIL;
 }
@@ -365,8 +403,44 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 		return JIM_OK;
 	}
 
+	if (!strcmp(arg, "-hsram")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc < 3) {
+			Jim_WrongNumArgs(goi->interp,
+				goi->argc,
+				goi->argv,
+				"-hsram ?<base> <size> <page>");
+			return JIM_ERR;
+		}
+
+		uint32_t ram_args[3] = {0};
+
+		for (uint8_t i = 0; i < 3; i++) {
+			e = jim_getopt_wide(goi, &val_num);
+			if (e != JIM_OK)
+				return e;
+
+			ram_args[i] = val_num;
+		}
+
+		e = sh_set_hsram_params(target, ram_args[0], ram_args[1], ram_args[2]);
+		if (e != ERROR_OK)
+			return JIM_ERR;
+
+		LOG_TARGET_DEBUG(target,
+			"Target has HSRAM at 0x%08" PRIx32 ", size=%" PRIu32 ", page_size=%" PRIu32,
+			sh->opt.hsram_base,
+			sh->opt.hsram_size,
+			sh->opt.hsram_page);
+
+		return JIM_OK;
+	}
+
 	if (!strcmp(arg, "-noid")) {
-		e= jim_getopt_string(goi, &arg, NULL);
+		e = jim_getopt_string(goi, &arg, NULL);
 		if (e != JIM_OK)
 			return e;
 
@@ -876,6 +950,11 @@ static int sh_examine(struct target *target)
 
 	/* After initial startup check, we are now in monitor's command handler. */
 
+	if (target->state == TARGET_UNKNOWN)
+		target->debug_reason = DBG_REASON_DBGRQ;
+
+	target->state = TARGET_HALTED;
+
 	uint32_t version;
 	ret = sh_mon_get_version(target, &version);
 	if (ret != ERROR_OK)
@@ -883,21 +962,12 @@ static int sh_examine(struct target *target)
 
 	LOG_TARGET_INFO(target, "Monitor version: 0x%08" PRIx32, version);
 
-	/* Cache SR on each break, this will be used to determine the register bank */
-	ret = sh_mon_read_core_reg(target, SH_MON_REG_SR_INDEX, &sh->sr_break);
-	if (ret != ERROR_OK)
-		return ret;
-
 	ret = sh_hbc_init(target);
 	if (ret != ERROR_OK)
 		return ret;
 
-	if (target->state == TARGET_UNKNOWN)
-		target->debug_reason = DBG_REASON_DBGRQ;
-
-	target->state = TARGET_HALTED;
-
-	return 0;
+	/* Cache SR on each break, this will be used to determine the register bank */
+	return sh_reg_get_sr(target, &sh->sr_break);
 }
 
 static int sh_assert_reset(struct target *target)
@@ -1078,22 +1148,23 @@ static int sh_step(struct target *target,
 	if (ret != ERROR_OK)
 		return ret;
 
-	if (reason != SH_MON_BREAK_STEP) {
+	target->state = TARGET_HALTED;
+
+	/* Cache SR on each break, this will be used to determine the register bank */
+	ret = sh_reg_get_sr(target, &sh->sr_break);
+	if (ret != ERROR_OK)
+		goto clear_step_exit;
+
+	/* Possible step onto an armed hardware breakpoint, so both fired. Accept both. */
+	if (!((reason == SH_MON_BREAK_STEP) || (reason == SH_MON_BREAK_HARD))) {
 		ret = ERROR_FAIL;
 
 		goto clear_step_exit;
 	}
 
-	/* Cache SR on each break, this will be used to determine the register bank */
-	ret = sh_mon_read_core_reg(target, SH_MON_REG_SR_INDEX, &sh->sr_break);
-	if (ret != ERROR_OK)
-		goto clear_step_exit;
-
 	ret = sh_hbc_post_step(target);
 	if (ret != ERROR_OK)
 		return ret;
-
-	target->state = TARGET_HALTED;
 
 	return target_call_event_callbacks(target, TARGET_EVENT_HALTED);
 
@@ -1126,33 +1197,7 @@ static int sh_write_memory(struct target *target,
 	uint32_t count,
 	const uint8_t *buffer)
 {
-	int ret;
-
-	LOG_TARGET_DEBUG(target,
-		"memory write addr=0x%08" TARGET_PRIxADDR ", count=%" PRIu32,
-		address,
-		count);
-
-	if (target->state != TARGET_HALTED)
-		return ERROR_TARGET_NOT_HALTED;
-
-	if (address > UINT32_MAX)
-		return ERROR_COMMAND_ARGUMENT_OVERFLOW;
-
-	if (count == 1) {
-		uint32_t val = 0;
-		sh_memory_load(target, buffer, size, &val);
-
-		ret = sh_mon_write_memory(target, address, size, val);
-		if (ret != ERROR_OK)
-			return ret;
-	} else {
-		ret = sh_mon_write_block(target, address, size, buffer, count);
-		if (ret != ERROR_OK)
-			return ret;
-	}
-
-	return 0;
+	return sh_mem_write(target, address, size, count, buffer);
 }
 
 static int sh_read_memory(struct target *target,
@@ -1161,33 +1206,7 @@ static int sh_read_memory(struct target *target,
 	uint32_t count,
 	uint8_t *buffer)
 {
-	int ret;
-
-	LOG_TARGET_DEBUG(target,
-		"memory read addr=0x%08" TARGET_PRIxADDR ", count=%" PRIu32,
-		address,
-		count);
-
-	if (target->state != TARGET_HALTED)
-		return ERROR_TARGET_NOT_HALTED;
-
-	if (address > UINT32_MAX)
-		return ERROR_COMMAND_ARGUMENT_OVERFLOW;
-
-	if (count == 1) {
-		uint32_t val;
-		ret = sh_mon_read_memory(target, address, size, &val);
-		if (ret != ERROR_OK)
-			return ret;
-
-		sh_memory_store(target, buffer, size, val);
-	} else {
-		ret = sh_mon_read_block(target, address, size, buffer, count);
-		if (ret != ERROR_OK)
-			return ret;
-	}
-
-	return 0;
+	return sh_mem_read(target, address, size, count, buffer);
 }
 
 static int sh_add_sw_breakpoint(struct target *target, struct breakpoint *breakpoint)
@@ -1203,17 +1222,16 @@ static int sh_add_sw_breakpoint(struct target *target, struct breakpoint *breakp
 	if (breakpoint->length != 2)
 		return ERROR_FAIL;
 
-	ret = sh_mon_read_block(target, breakpoint->address, 1, breakpoint->orig_instr, 2);
+	ret = sh_mem_read(target, breakpoint->address, 2, 1, breakpoint->orig_instr);
 	if (ret != ERROR_OK)
 		return ret;
 
 	uint8_t buf_brk[2];
 
-	buf_brk[0] = sh->opt.swbp_instr >> 8U;
-	buf_brk[1] = sh->opt.swbp_instr & 0xFFU;
+	target_buffer_set_u16(target, buf_brk, sh->opt.swbp_instr);
 
 	/* Patch original instructions */
-	ret = sh_mon_write_block(target, breakpoint->address, 1, buf_brk, 2);
+	ret = sh_mem_write(target, breakpoint->address, 1, 2, buf_brk);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -1231,11 +1249,11 @@ static int sh_remove_sw_breakpoint(struct target *target, struct breakpoint *bre
 
 	uint8_t buf_brk[2];
 
-	ret = sh_mon_read_block(target, breakpoint->address, 1, buf_brk, 2);
+	ret = sh_mem_read(target, breakpoint->address, 2, 1, buf_brk);
 	if (ret != ERROR_OK)
 		return ret;
 
-	const uint16_t instr_read = buf_brk[0] << 8U | buf_brk[1];
+	const uint16_t instr_read = target_buffer_get_u16(target, buf_brk);
 
 	if (instr_read != sh->opt.swbp_instr) {
 		LOG_TARGET_WARNING(target, "swbp address overwritten, code changed itself?");
@@ -1243,7 +1261,7 @@ static int sh_remove_sw_breakpoint(struct target *target, struct breakpoint *bre
 		goto skip_restore;
 	}
 
-	ret = sh_mon_write_block(target, breakpoint->address, 1, breakpoint->orig_instr, 2);
+	ret = sh_mem_write(target, breakpoint->address, 2, 1, breakpoint->orig_instr);
 	if (ret != ERROR_OK)
 		return ret;
 

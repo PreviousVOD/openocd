@@ -7,6 +7,7 @@
 #include <helper/log.h>
 
 #include "sh.h"
+#include "sh_mem.h"
 #include "sh_mon.h"
 #include "sh_reg.h"
 
@@ -949,17 +950,25 @@ static int sh_reg_get_mapped(struct reg *reg)
 
 	LOG_TARGET_DEBUG(target, "memory mapped reg read, %" PRIu32, ri->index_gdb);
 
+	uint8_t buf[4];
 	uint32_t value;
-	ret = sh_mon_read_memory(target, mi->addr, mi->size, &value);
+
+	ret = sh_mem_read(target, mi->addr, mi->size, 1, buf);
 	if (ret != ERROR_OK)
 		return ret;
 
-	switch (reg->size) {
-		case 16:
-		case 32:
-			buf_set_u32(reg->value, 0, 32, value);
+	switch (mi->size) {
+		case 2:
+			value = target_buffer_get_u16(target, buf);
+			break;
+
+		default:
+		case 4:
+			value = target_buffer_get_u32(target, buf);
 			break;
 	}
+
+	buf_set_u32(reg->value, 0, reg->size, value);
 
 	reg->valid = true;
 	reg->dirty = false;
@@ -977,28 +986,21 @@ static int sh_reg_set_mapped(struct reg *reg, uint8_t *buf)
 
 	LOG_TARGET_DEBUG(target, "memory mapped reg write, %" PRIu32, ri->index_gdb);
 
-	uint8_t buf32[4] = {0};
-	uint32_t value;
+	uint8_t buf_target[4] = {0};
+	uint32_t value = buf_get_u32(buf, 0, reg->size);
 
-	switch (reg->size) {
-		case 16:
-			memcpy(buf32, buf, 2);
-			break;
-
-		case 32:
-			memcpy(buf32, buf, 4);
+	switch (mi->size) {
+		case 2:
+			target_buffer_set_u16(target, buf_target, value);
 			break;
 
 		default:
-			return ERROR_FAIL;
+		case 4:
+			target_buffer_set_u32(target, buf_target, value);
+			break;
 	}
 
-	value = buf_get_u32(buf32, 0, 32);
-
-	sh_memory_store(target, buf32, mi->size, value);
-	sh_memory_load(target, buf32, mi->size, &value);
-
-	ret = sh_mon_write_memory(target, mi->addr, mi->size, value);
+	ret = sh_mem_write(target, mi->addr, mi->size, 1, buf_target);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -1298,6 +1300,24 @@ int sh_reg_get_pc(struct target *target, uint32_t *pc)
 		return ret;
 
 	*pc = buf_get_u32(reg_pc->value, 0, 32);
+
+	return 0;
+}
+
+int sh_reg_get_sr(struct target *target, uint32_t *sr)
+{
+	int ret;
+	struct sh_info *sh = target_to_sh(target);
+	struct reg *reg_sr = register_get_by_name(sh->reg_cache, "sr", false);
+
+	if (!reg_sr)
+		return ERROR_FAIL;
+
+	ret = sh_reg_get(reg_sr);
+	if (ret != ERROR_OK)
+		return ret;
+
+	*sr = buf_get_u32(reg_sr->value, 0, 32);
 
 	return 0;
 }
