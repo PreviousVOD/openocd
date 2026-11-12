@@ -23,6 +23,7 @@ struct sh_hbc {
 
 int sh_hbc_configure(struct target *target, uint32_t type);
 int sh_hbc_init(struct target *target);
+int sh_hbc_valid(struct target *target);
 int sh_hbc_step(struct target *target);
 int sh_hbc_post_step(struct target *target);
 int sh_hbc_add_breakpoint(struct target *target, struct breakpoint *breakpoint);

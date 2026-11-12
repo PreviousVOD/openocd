@@ -466,7 +466,7 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 		if (e != JIM_OK)
 			return e;
 
-		if (val_num > 2) {
+		if (val_num > 2 || val_num < 0) {
 			LOG_TARGET_ERROR(target, "Invalid cpu_boot, valid values 0/1/2.");
 			return JIM_ERR;
 		}
@@ -664,7 +664,7 @@ static int sh_get_boot_vectors(struct target *target)
 
 			uint32_t vector_base = 0;
 
-			if ((boot_mode & 0x03) != 0)
+			if ((boot_mode & 0x01) != 0)
 				vector_base = 0xA0000000;
 
 			ret = sh_mem_read32(target, vector_base, &sh->pc_reset);
@@ -1368,7 +1368,7 @@ static int sh_add_sw_breakpoint(struct target *target, struct breakpoint *breakp
 	target_buffer_set_u16(target, buf_brk, sh->opt.swbp_instr);
 
 	/* Patch original instructions */
-	ret = sh_mem_write(target, breakpoint->address, 1, 2, buf_brk);
+	ret = sh_mem_write(target, breakpoint->address, 2, 1, buf_brk);
 	if (ret != ERROR_OK)
 		return ret;
 

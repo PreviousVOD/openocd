@@ -184,6 +184,34 @@ int sh_mem_write8(struct target *target, target_addr_t address, uint8_t value)
 	return ERROR_OK;
 }
 
+int sh_mem_set8(struct target *target, target_addr_t address, uint8_t mask)
+{
+	int ret;
+	uint8_t value;
+
+	ret = sh_mem_read8(target, address, &value);
+	if (ret != ERROR_OK)
+		return ret;
+
+	value |= mask;
+
+	return sh_mem_write8(target, address, value);
+}
+
+int sh_mem_clear8(struct target *target, target_addr_t address, uint8_t mask)
+{
+	int ret;
+	uint8_t value;
+
+	ret = sh_mem_read8(target, address, &value);
+	if (ret != ERROR_OK)
+		return ret;
+
+	value &= ~mask;
+
+	return sh_mem_write8(target, address, value);
+}
+
 int sh_mem_read16(struct target *target, target_addr_t address, uint16_t *value)
 {
 	int ret;
@@ -212,6 +240,34 @@ int sh_mem_write16(struct target *target, target_addr_t address, uint16_t value)
 	return ERROR_OK;
 }
 
+int sh_mem_set16(struct target *target, target_addr_t address, uint16_t mask)
+{
+	int ret;
+	uint16_t value;
+
+	ret = sh_mem_read16(target, address, &value);
+	if (ret != ERROR_OK)
+		return ret;
+
+	value |= mask;
+
+	return sh_mem_write16(target, address, value);
+}
+
+int sh_mem_clear16(struct target *target, target_addr_t address, uint16_t mask)
+{
+	int ret;
+	uint16_t value;
+
+	ret = sh_mem_read16(target, address, &value);
+	if (ret != ERROR_OK)
+		return ret;
+
+	value &= ~mask;
+
+	return sh_mem_write16(target, address, value);
+}
+
 int sh_mem_read32(struct target *target, target_addr_t address, uint32_t *value)
 {
 	int ret;
@@ -238,4 +294,32 @@ int sh_mem_write32(struct target *target, target_addr_t address, uint32_t value)
 		return ret;
 
 	return ERROR_OK;
+}
+
+int sh_mem_set32(struct target *target, target_addr_t address, uint32_t mask)
+{
+	int ret;
+	uint32_t value;
+
+	ret = sh_mem_read32(target, address, &value);
+	if (ret != ERROR_OK)
+		return ret;
+
+	value |= mask;
+
+	return sh_mem_write32(target, address, value);
+}
+
+int sh_mem_clear32(struct target *target, target_addr_t address, uint32_t mask)
+{
+	int ret;
+	uint32_t value;
+
+	ret = sh_mem_read32(target, address, &value);
+	if (ret != ERROR_OK)
+		return ret;
+
+	value &= ~mask;
+
+	return sh_mem_write32(target, address, value);
 }
