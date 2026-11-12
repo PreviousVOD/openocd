@@ -13,50 +13,13 @@
 #include "sh_mem.h"
 
 extern const struct sh_hbc_model_ops sh_hbc_ops_2a;
+extern const struct sh_hbc_model_ops sh_hbc_ops_4;
 
 static const struct sh_hbc_model_ops *sh_hbc_models[] = {
 	[SH_HBC_SH2A] = &sh_hbc_ops_2a,
+	[SH_HBC_SH4] = &sh_hbc_ops_4,
 	[SH_HBC_INVALID] = NULL,
 };
-
-int sh_hbc_reg_write32(struct target *target, uint32_t addr, uint32_t value)
-{
-	return sh_mem_write32(target, addr, value);
-}
-
-int sh_hbc_reg_read32(struct target *target, uint32_t addr, uint32_t *value)
-{
-	return sh_mem_read32(target, addr, value);
-}
-
-int sh_hbc_reg_set32(struct target *target, uint32_t addr, uint32_t mask)
-{
-	int ret;
-	uint32_t value;
-
-	ret = sh_mem_read32(target, addr, &value);
-	if (ret != ERROR_OK)
-		return ret;
-
-	value |= mask;
-
-	return sh_mem_write32(target, addr, value);
-}
-
-int sh_hbc_reg_clear32(struct target *target, uint32_t addr, uint32_t mask)
-{
-	int ret;
-	uint32_t value;
-
-	ret = sh_mem_read32(target, addr, &value);
-	if (ret != ERROR_OK)
-		return ret;
-
-	value &= ~mask;
-
-	return sh_mem_write32(target, addr, value);
-}
-
 
 int sh_hbc_configure(struct target *target, uint32_t type)
 {
@@ -90,6 +53,15 @@ int sh_hbc_init(struct target *target)
 		return ops->init(target);
 
 	return ERROR_OK;
+}
+
+int sh_hbc_valid(struct target *target)
+{
+	struct sh_info *sh = target_to_sh(target);
+	if (sh->hbc.ops)
+		return ERROR_OK;
+
+	return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 }
 
 int sh_hbc_step(struct target *target)
