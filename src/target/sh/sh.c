@@ -248,12 +248,12 @@ static int sh_set_reg_model(struct target *target, const char *reg_model)
 	return ERROR_FAIL;
 }
 
-static int sh_set_hbc_model(struct target *target, const char *hbc_model)
+static int sh_set_hbc_model(struct target *target, const char *hbc_model, uint32_t addr)
 {
 	for (size_t i = 0; i < ARRAY_SIZE(sh_hbc_model_list); i++) {
 		const char *hm = sh_hbc_model_list[i];
 		if (strcmp(hbc_model, hm) == 0)
-			return sh_hbc_configure(target, i);
+			return sh_hbc_configure(target, i, addr);
 	}
 
 	return ERROR_FAIL;
@@ -505,9 +505,9 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 		if (e != JIM_OK)
 			return e;
 
-		if (goi->argc == 0) {
+		if (goi->argc < 2) {
 			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv,
-				"-hbc ?sh2/sh2a/sh2ad/...?");
+				"-hbc ?sh2/sh2a/sh2ad/... 0x01ABCDEF?");
 			return JIM_ERR;
 		}
 
@@ -515,7 +515,11 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 		if (e != JIM_OK)
 			return e;
 
-		e = sh_set_hbc_model(target, val_str);
+		e = jim_getopt_wide(goi, &val_num);
+		if (e != JIM_OK)
+			return e;
+
+		e = sh_set_hbc_model(target, val_str, val_num);
 		if (e != ERROR_OK)
 			return JIM_ERR;
 
