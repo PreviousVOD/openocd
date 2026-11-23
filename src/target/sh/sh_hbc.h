@@ -17,11 +17,12 @@ enum sh_hbc_type {
 };
 
 struct sh_hbc {
+	uint32_t addr;
 	const struct sh_hbc_model_ops *ops;
 	struct sh_hbc_model_state *state;
 };
 
-int sh_hbc_configure(struct target *target, uint32_t type);
+int sh_hbc_configure(struct target *target, uint32_t type, uint32_t addr);
 int sh_hbc_init(struct target *target);
 int sh_hbc_valid(struct target *target);
 int sh_hbc_step(struct target *target);

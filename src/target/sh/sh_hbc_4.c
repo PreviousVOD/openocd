@@ -23,7 +23,6 @@
 #define SH_HBC_4_CHANNEL_BRK_START 1
 #define SH_HBC_4_CHANNEL_BRK_END   2
 
-#define SH_HBC_4_BASE           0xFF000000U
 #define SH_HBC_4_REG_OFFS_BDR3  (0x200000U + 0xB0U)	/* Only present on channel 3 (V) */
 #define SH_HBC_4_REG_OFFS_BDMR3 (0x200000U + 0xB4U)	/* Only present on channel 3 (V) */
 #define SH_HBC_4_REG_OFFS_BRCRS (0x200000U + 0xB8U)	/* BRCR for channel 0-3 (S, T, U, V) */
@@ -41,7 +40,7 @@
 #define SH_HBC_4_BAR_INVALID UINT32_MAX
 #define SH_HBC_4_BAMR_ANY    (7U)
 
-#define SH_HBC_REG(x) ((uint32_t )(SH_HBC_4_BASE + SH_HBC_4_REG_OFFS_ ## x))
+#define SH_HBC_REG(b, x) ((uint32_t )(b + SH_HBC_4_REG_OFFS_ ## x))
 
 /*
  * Channel assignment:
@@ -62,11 +61,12 @@ struct sh_hbc_model_state {
 static int sh_hbc_ops_4_dump_regs(struct target *target)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
 
 	uint32_t addr;
 	uint16_t val16;
 
-	addr = SH_HBC_REG(BRCRS);
+	addr = SH_HBC_REG(sh->hbc.addr, BRCRS);
 	ret = sh_mem_read16(target, addr, &val16);
 	if (ret != ERROR_OK)
 		return ret;
@@ -79,11 +79,12 @@ static int sh_hbc_ops_4_dump_regs(struct target *target)
 static int sh_hbc_ops_4_step(struct target *target)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
 
-	const uint32_t bar = SH_HBC_REG(BAR(SH_HBC_4_CHANNEL_STEP));
-	const uint32_t bbr = SH_HBC_REG(BBR(SH_HBC_4_CHANNEL_STEP));
-	const uint32_t bamr = SH_HBC_REG(BAMR(SH_HBC_4_CHANNEL_STEP));
-	const uint32_t brcrs = SH_HBC_REG(BRCRS);
+	const uint32_t bar = SH_HBC_REG(sh->hbc.addr, BAR(SH_HBC_4_CHANNEL_STEP));
+	const uint32_t bbr = SH_HBC_REG(sh->hbc.addr, BBR(SH_HBC_4_CHANNEL_STEP));
+	const uint32_t bamr = SH_HBC_REG(sh->hbc.addr, BAMR(SH_HBC_4_CHANNEL_STEP));
+	const uint32_t brcrs = SH_HBC_REG(sh->hbc.addr, BRCRS);
 	const uint32_t pcb = SH_HBC_4_REG_BRCRS_MASK_PCB(SH_HBC_4_CHANNEL_STEP);
 	const uint32_t bie = SH_HBC_4_REG_BRCRS_MASK_BIE(SH_HBC_4_CHANNEL_STEP);
 
@@ -107,10 +108,11 @@ static int sh_hbc_ops_4_step(struct target *target)
 static int sh_hbc_ops_4_post_step(struct target *target)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
 
-	const uint32_t bar = SH_HBC_REG(BAR(SH_HBC_4_CHANNEL_STEP));
-	const uint32_t bamr = SH_HBC_REG(BAMR(SH_HBC_4_CHANNEL_STEP));
-	const uint32_t brcrs = SH_HBC_REG(BRCRS);
+	const uint32_t bar = SH_HBC_REG(sh->hbc.addr, BAR(SH_HBC_4_CHANNEL_STEP));
+	const uint32_t bamr = SH_HBC_REG(sh->hbc.addr, BAMR(SH_HBC_4_CHANNEL_STEP));
+	const uint32_t brcrs = SH_HBC_REG(sh->hbc.addr, BRCRS);
 	const uint32_t pcb = SH_HBC_4_REG_BRCRS_MASK_PCB(SH_HBC_4_CHANNEL_STEP);
 	const uint32_t bie = SH_HBC_4_REG_BRCRS_MASK_BIE(SH_HBC_4_CHANNEL_STEP);
 	const uint32_t cmf = SH_HBC_4_REG_BRCRS_MASK_CMF(SH_HBC_4_CHANNEL_STEP);
@@ -134,7 +136,9 @@ static int sh_hbc_ops_4_post_step(struct target *target)
 static int sh_hbc_ops_4_add_bp(struct target *target, struct breakpoint *breakpoint)
 {
 	int ret;
-	const uint32_t brcrs = SH_HBC_REG(BRCRS);
+	struct sh_info *sh = target_to_sh(target);
+
+	const uint32_t brcrs = SH_HBC_REG(sh->hbc.addr, BRCRS);
 
 	/* First, we need to find the first free channel in BP list. */
 	uint16_t brcrs_value;
@@ -158,9 +162,9 @@ static int sh_hbc_ops_4_add_bp(struct target *target, struct breakpoint *breakpo
 		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 
 	/* We have a breakpoint. Configure it. */
-	const uint32_t bar = SH_HBC_REG(BAR(bpid));
-	const uint32_t bbr = SH_HBC_REG(BBR(bpid));
-	const uint32_t bamr = SH_HBC_REG(BAMR(bpid));
+	const uint32_t bar = SH_HBC_REG(sh->hbc.addr, BAR(bpid));
+	const uint32_t bbr = SH_HBC_REG(sh->hbc.addr, BBR(bpid));
+	const uint32_t bamr = SH_HBC_REG(sh->hbc.addr, BAMR(bpid));
 	const uint32_t pcb = SH_HBC_4_REG_BRCRS_MASK_PCB(bpid);
 	const uint32_t bie = SH_HBC_4_REG_BRCRS_MASK_BIE(bpid);
 	const uint32_t cmf = SH_HBC_4_REG_BRCRS_MASK_CMF(bpid);
@@ -194,12 +198,13 @@ static int sh_hbc_ops_4_add_bp(struct target *target, struct breakpoint *breakpo
 static int sh_hbc_ops_4_remove_bp(struct target *target, struct breakpoint *breakpoint)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
 
 	const uint8_t bpid = breakpoint->number;
 
-	const uint32_t bar = SH_HBC_REG(BAR(bpid));
-	const uint32_t bamr = SH_HBC_REG(BAMR(bpid));
-	const uint32_t brcrs = SH_HBC_REG(BRCRS);
+	const uint32_t bar = SH_HBC_REG(sh->hbc.addr, BAR(bpid));
+	const uint32_t bamr = SH_HBC_REG(sh->hbc.addr, BAMR(bpid));
+	const uint32_t brcrs = SH_HBC_REG(sh->hbc.addr, BRCRS);
 	const uint32_t pcb = SH_HBC_4_REG_BRCRS_MASK_PCB(bpid);
 	const uint32_t bie = SH_HBC_4_REG_BRCRS_MASK_BIE(bpid);
 	const uint32_t cmf = SH_HBC_4_REG_BRCRS_MASK_CMF(bpid);
@@ -224,12 +229,14 @@ static int sh_hbc_ops_4_remove_bp(struct target *target, struct breakpoint *brea
 
 static int sh_hbc_ops_4_post_bp(struct target *target, struct breakpoint *breakpoint)
 {
+	struct sh_info *sh = target_to_sh(target);
+
 	const uint8_t bpid = breakpoint->number;
 
 	if (bpid < SH_HBC_4_CHANNEL_BRK_START || bpid > SH_HBC_4_CHANNEL_BRK_END)
 		return ERROR_BREAKPOINT_NOT_FOUND;
 
-	const uint32_t brcrs = SH_HBC_REG(BRCRS);
+	const uint32_t brcrs = SH_HBC_REG(sh->hbc.addr, BRCRS);
 	const uint32_t cmf = SH_HBC_4_REG_BRCRS_MASK_CMF(bpid);
 
 	return sh_mem_clear16(target, brcrs, cmf);
@@ -256,13 +263,13 @@ static int sh_hbc_ops_4_init(struct target *target)
 		return ret;
 
 	/* Disable all break channels */
-	ret = sh_mem_write16(target, SH_HBC_REG(BRCRS), 0U);
+	ret = sh_mem_write16(target, SH_HBC_REG(sh->hbc.addr, BRCRS), 0U);
 	if (ret != ERROR_OK)
 		return ret;
 
 	for (uint8_t ch = 0; ch < SH_HBC_4_MAX_CHANNELS; ch++) {
-		const uint32_t bar = SH_HBC_REG(BAR(ch));
-		const uint32_t bamr = SH_HBC_REG(BAMR(ch));
+		const uint32_t bar = SH_HBC_REG(sh->hbc.addr, BAR(ch));
+		const uint32_t bamr = SH_HBC_REG(sh->hbc.addr, BAMR(ch));
 
 		ret = sh_mem_write8(target, bamr, 0U);
 		if (ret != ERROR_OK)

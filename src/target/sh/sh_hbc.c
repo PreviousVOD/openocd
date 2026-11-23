@@ -21,7 +21,7 @@ static const struct sh_hbc_model_ops *sh_hbc_models[] = {
 	[SH_HBC_INVALID] = NULL,
 };
 
-int sh_hbc_configure(struct target *target, uint32_t type)
+int sh_hbc_configure(struct target *target, uint32_t type, uint32_t addr)
 {
 	struct sh_info *sh = target_to_sh(target);
 
@@ -29,6 +29,7 @@ int sh_hbc_configure(struct target *target, uint32_t type)
 		return ERROR_FAIL;
 
 	sh->hbc.ops = sh_hbc_models[type];
+	sh->hbc.addr = addr;
 
 	return 0;
 }

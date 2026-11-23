@@ -23,7 +23,6 @@
 #define SH_HBC_2A_CHANNEL_BRK_START     3
 #define SH_HBC_2A_CHANNEL_BRK_END       9
 
-#define SH_HBC_2A_BASE                  0xFFFC0800U
 #define SH_HBC_2A_REG_OFFS_BRCR         0xC0U
 #define SH_HBC_2A_REG_OFFS_BRENR        0xCCU	/* Break channel enable */
 #define SH_HBC_2A_REG_OFFS_CCMFR        0xF0U	/* Break channel match flag */
@@ -40,7 +39,7 @@
 #define SH_HBC_2A_BAR_INVALID UINT32_MAX
 #define SH_HBC_2A_BAMR_ANY    UINT32_MAX
 
-#define SH_HBC_REG(x) ((uint32_t )(SH_HBC_2A_BASE + SH_HBC_2A_REG_OFFS_ ## x))
+#define SH_HBC_REG(b, x) ((uint32_t )(b + SH_HBC_2A_REG_OFFS_ ## x))
 
 /*
  * Channel assignment:
@@ -61,25 +60,26 @@ struct sh_hbc_model_state {
 static int sh_hbc_ops_2a_dump_regs(struct target *target)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
 
 	uint32_t addr;
 	uint32_t val;
 
-	addr = SH_HBC_REG(BRCR);
+	addr = SH_HBC_REG(sh->hbc.addr, BRCR);
 	ret = sh_mem_read32(target, addr, &val);
 	if (ret != ERROR_OK)
 		return ret;
 
 	LOG_TARGET_DEBUG(target, "brcr=0x%08" PRIx32, val);
 
-	addr = SH_HBC_REG(BRENR);
+	addr = SH_HBC_REG(sh->hbc.addr, BRENR);
 	ret = sh_mem_read32(target, addr, &val);
 	if (ret != ERROR_OK)
 		return ret;
 
 	LOG_TARGET_DEBUG(target, "brenr=0x%08" PRIx32, val);
 
-	addr = SH_HBC_REG(CCMFR);
+	addr = SH_HBC_REG(sh->hbc.addr, CCMFR);
 	ret = sh_mem_read32(target, addr, &val);
 	if (ret != ERROR_OK)
 		return ret;
@@ -110,17 +110,17 @@ static int sh_hbc_ops_2a_init(struct target *target)
 		return ret;
 
 	/* Disable all break channels */
-	ret = sh_mem_write32(target, SH_HBC_REG(BRENR), 0U);
+	ret = sh_mem_write32(target, SH_HBC_REG(sh->hbc.addr, BRENR), 0U);
 	if (ret != ERROR_OK)
 		return ret;
 
-	ret = sh_mem_write32(target, SH_HBC_REG(CCMFR), 0U);
+	ret = sh_mem_write32(target, SH_HBC_REG(sh->hbc.addr, CCMFR), 0U);
 	if (ret != ERROR_OK)
 		return ret;
 
 	for (uint8_t ch = 0; ch < SH_HBC_2A_MAX_CHANNELS; ch++) {
-		const uint32_t bar = SH_HBC_REG(BAR(ch));
-		const uint32_t bamr = SH_HBC_REG(BAMR(ch));
+		const uint32_t bar = SH_HBC_REG(sh->hbc.addr, BAR(ch));
+		const uint32_t bamr = SH_HBC_REG(sh->hbc.addr, BAMR(ch));
 
 		ret = sh_mem_write32(target, bamr, 0U);
 		if (ret != ERROR_OK)
@@ -137,12 +137,13 @@ static int sh_hbc_ops_2a_init(struct target *target)
 static int sh_hbc_ops_2a_step(struct target *target)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
 
-	const uint32_t bar = SH_HBC_REG(BAR(SH_HBC_2A_CHANNEL_STEP));
-	const uint32_t bamr = SH_HBC_REG(BAMR(SH_HBC_2A_CHANNEL_STEP));
-	const uint32_t brcr = SH_HBC_REG(BRCR);
+	const uint32_t bar = SH_HBC_REG(sh->hbc.addr, BAR(SH_HBC_2A_CHANNEL_STEP));
+	const uint32_t bamr = SH_HBC_REG(sh->hbc.addr, BAMR(SH_HBC_2A_CHANNEL_STEP));
+	const uint32_t brcr = SH_HBC_REG(sh->hbc.addr, BRCR);
 	const uint32_t pcb = BIT(SH_HBC_2A_CHANNEL_STEP + SH_HBC_2A_REG_BRCR_PCB);
-	const uint32_t brenr = SH_HBC_REG(BRENR);
+	const uint32_t brenr = SH_HBC_REG(sh->hbc.addr, BRENR);
 
 	/* Arm STEP channel */
 	ret = sh_mem_write32(target, bar, 0);
@@ -163,13 +164,14 @@ static int sh_hbc_ops_2a_step(struct target *target)
 static int sh_hbc_ops_2a_post_step(struct target *target)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
 
-	const uint32_t bar = SH_HBC_REG(BAR(SH_HBC_2A_CHANNEL_STEP));
-	const uint32_t bamr = SH_HBC_REG(BAMR(SH_HBC_2A_CHANNEL_STEP));
-	const uint32_t brcr = SH_HBC_REG(BRCR);
+	const uint32_t bar = SH_HBC_REG(sh->hbc.addr, BAR(SH_HBC_2A_CHANNEL_STEP));
+	const uint32_t bamr = SH_HBC_REG(sh->hbc.addr, BAMR(SH_HBC_2A_CHANNEL_STEP));
+	const uint32_t brcr = SH_HBC_REG(sh->hbc.addr, BRCR);
 	const uint32_t pcb = BIT(SH_HBC_2A_CHANNEL_STEP + SH_HBC_2A_REG_BRCR_PCB);
-	const uint32_t brenr = SH_HBC_REG(BRENR);
-	const uint32_t ccmfr = SH_HBC_REG(CCMFR);
+	const uint32_t brenr = SH_HBC_REG(sh->hbc.addr, BRENR);
+	const uint32_t ccmfr = SH_HBC_REG(sh->hbc.addr, CCMFR);
 
 	/* Disarm STEP channel and clear flags */
 	ret = sh_mem_clear32(target, brenr, BIT(SH_HBC_2A_CHANNEL_STEP));
@@ -199,11 +201,12 @@ static int sh_hbc_ops_2a_post_step(struct target *target)
 static int sh_hbc_ops_2a_add_bp(struct target *target, struct breakpoint *breakpoint)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
 
 	/* First, we need to find the first free channel in BP list. */
 	uint32_t value;
 
-	ret = sh_mem_read32(target, SH_HBC_REG(BRENR), &value);
+	ret = sh_mem_read32(target, SH_HBC_REG(sh->hbc.addr, BRENR), &value);
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -220,8 +223,8 @@ static int sh_hbc_ops_2a_add_bp(struct target *target, struct breakpoint *breakp
 		return ERROR_TARGET_RESOURCE_NOT_AVAILABLE;
 
 	/* We have a breakpoint. Configure it. */
-	const uint32_t bar = SH_HBC_REG(BAR(bpid));
-	const uint32_t bamr = SH_HBC_REG(BAMR(bpid));
+	const uint32_t bar = SH_HBC_REG(sh->hbc.addr, BAR(bpid));
+	const uint32_t bamr = SH_HBC_REG(sh->hbc.addr, BAMR(bpid));
 
 	ret = sh_mem_write32(target, bar, breakpoint->address);
 	if (ret != ERROR_OK)
@@ -231,7 +234,7 @@ static int sh_hbc_ops_2a_add_bp(struct target *target, struct breakpoint *breakp
 	if (ret != ERROR_OK)
 		return ret;
 
-	ret = sh_mem_set32(target, SH_HBC_REG(BRENR), BIT(bpid));
+	ret = sh_mem_set32(target, SH_HBC_REG(sh->hbc.addr, BRENR), BIT(bpid));
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -243,14 +246,15 @@ static int sh_hbc_ops_2a_add_bp(struct target *target, struct breakpoint *breakp
 static int sh_hbc_ops_2a_remove_bp(struct target *target, struct breakpoint *breakpoint)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
 
 	const uint8_t bpid = breakpoint->number;
 
-	const uint32_t bar = SH_HBC_REG(BAR(bpid));
-	const uint32_t bamr = SH_HBC_REG(BAMR(bpid));
-	const uint32_t ccmfr = SH_HBC_REG(CCMFR);
+	const uint32_t bar = SH_HBC_REG(sh->hbc.addr, BAR(bpid));
+	const uint32_t bamr = SH_HBC_REG(sh->hbc.addr, BAMR(bpid));
+	const uint32_t ccmfr = SH_HBC_REG(sh->hbc.addr, CCMFR);
 
-	ret = sh_mem_clear32(target, SH_HBC_REG(BRENR), BIT(bpid));
+	ret = sh_mem_clear32(target, SH_HBC_REG(sh->hbc.addr, BRENR), BIT(bpid));
 	if (ret != ERROR_OK)
 		return ret;
 
@@ -280,6 +284,7 @@ static int sh_hbc_ops_2a_remove_bp(struct target *target, struct breakpoint *bre
 static int sh_hbc_ops_2a_post_bp(struct target *target, struct breakpoint *breakpoint)
 {
 	int ret;
+	struct sh_info *sh = target_to_sh(target);
 
 	const uint8_t bpid = breakpoint->number;
 
@@ -287,7 +292,7 @@ static int sh_hbc_ops_2a_post_bp(struct target *target, struct breakpoint *break
 		return ERROR_BREAKPOINT_NOT_FOUND;
 
 	const uint8_t fpos = 17 - bpid;
-	const uint32_t ccmfr = SH_HBC_REG(CCMFR);
+	const uint32_t ccmfr = SH_HBC_REG(sh->hbc.addr, CCMFR);
 
 	uint32_t flag;
 
