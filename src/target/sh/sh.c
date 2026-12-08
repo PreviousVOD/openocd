@@ -308,6 +308,9 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 	int val_str_len;
 	jim_wide val_num;
 
+	if(!sh)
+		return JIM_CONTINUE;
+
 	arg = Jim_GetString(goi->argv[0], NULL);
 	if (!strcmp(arg, "-monitor")) {
 		e = jim_getopt_string(goi, &arg, NULL);
@@ -448,6 +451,34 @@ static int sh_jim_configure(struct target *target, struct jim_getopt_info *goi)
 		sh->opt.no_idcode = true;
 
 		LOG_TARGET_DEBUG(target, "No IDCODE present.");
+
+		return JIM_OK;
+	}
+
+	if (!strcmp(arg, "-tunnel-ir")) {
+		e = jim_getopt_string(goi, &arg, NULL);
+		if (e != JIM_OK)
+			return e;
+
+		if (goi->argc == 0) {
+			Jim_WrongNumArgs(goi->interp, goi->argc, goi->argv, "-tunnel-ir ?0x00");
+			return JIM_ERR;
+		}
+
+		e = jim_getopt_wide(goi, &val_num);
+		if (e != JIM_OK)
+			return e;
+
+		if(val_num < 0 || val_num > UINT32_MAX) {
+			LOG_TARGET_ERROR(target, "Invalid tunnel IR.");
+			return JIM_ERR;
+		}
+
+		e = sh_udi_set_tunnel(&sh->udi, true, val_num);
+		if (e != ERROR_OK)
+			return e;
+
+		LOG_TARGET_DEBUG(target, "tunnel mode, ir=%" PRIx32, sh->udi.tunnel_ir);
 
 		return JIM_OK;
 	}
