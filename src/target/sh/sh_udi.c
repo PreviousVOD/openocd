@@ -9,6 +9,10 @@
 
 #include "sh_udi.h"
 
+/* Tunneled access types */
+#define SH_UDI_TUNNEL_TYPE_IR 0
+#define SH_UDI_TUNNEL_TYPE_DR 1
+
 /* Boundary scan mode or boundary scan TAP */
 #define SH_UDI_BSIR_LENGTH      4
 #define SH_UDI_BSDR_LENGTH      32
@@ -38,7 +42,7 @@
 #define SH_UDI_SDIR_OPC_IDCODE          0x0E	/* SDIR - IDCODE, seems same as BS mode*/
 #define SH_UDI_SDIR_OPC_BYPASS          0x0F	/* SDIR - BYPASS */
 
-static int sh_udi_write_ir(struct sh_udi *udi, uint16_t out, uint32_t *in)
+static int sh_udi_direct_write_ir(struct sh_udi *udi, uint16_t out, uint32_t *in)
 {
 	int ret;
 	struct scan_field f = {0};
@@ -65,7 +69,7 @@ static int sh_udi_write_ir(struct sh_udi *udi, uint16_t out, uint32_t *in)
 	return 0;
 }
 
-static int sh_udi_shift_dr(struct sh_udi *udi, uint32_t out, uint32_t *in)
+static int sh_udi_direct_shift_dr(struct sh_udi *udi, uint32_t out, uint32_t *in)
 {
 	int ret;
 	struct scan_field f = {0};
@@ -92,7 +96,7 @@ static int sh_udi_shift_dr(struct sh_udi *udi, uint32_t out, uint32_t *in)
 	return 0;
 }
 
-static int sh_udi_read_sr(struct sh_udi *udi, uint8_t *sr_i)
+static int sh_udi_direct_read_sr(struct sh_udi *udi, uint8_t *sr_i)
 {
 	int ret;
 	struct scan_field f = {0};
@@ -111,6 +115,99 @@ static int sh_udi_read_sr(struct sh_udi *udi, uint8_t *sr_i)
 		return ret;
 
 	return 0;
+}
+
+static int sh_udi_tunnel_scan(struct sh_udi *udi,
+	int type,
+	uint32_t width,
+	uint32_t out,
+	uint32_t *in)
+{
+	uint8_t select_out[4] = {0};
+	uint8_t select_in[4] = {0};
+
+	unsigned int irlen = udi->tap->ir_length;
+
+	if (irlen == 0 || irlen > 32)
+		return ERROR_COMMAND_ARGUMENT_INVALID;
+
+	if (irlen < 32 && (udi->tunnel_ir >> irlen) != 0)
+		return ERROR_COMMAND_ARGUMENT_INVALID;
+
+	struct scan_field select = {
+		.num_bits = udi->tap->ir_length,
+		.out_value = select_out,
+		.in_value = select_in,
+	};
+
+	uint8_t tx[DIV_ROUND_UP(SH_UDI_SDDR_LENGTH + 12, 8)] = {0};
+	uint8_t rx[DIV_ROUND_UP(SH_UDI_SDDR_LENGTH + 12, 8)] = {0};
+
+	struct scan_field frame = {
+		.num_bits = width + 12,
+		.out_value = tx,
+		.in_value = in ? rx : NULL,
+	};
+
+	buf_set_u32(select_out, 0, select.num_bits, udi->tunnel_ir);
+
+	tx[0] = (width << 1) | type;
+
+	buf_set_u32(tx, 8, width, out);
+
+	jtag_add_ir_scan(udi->tap, &select, TAP_IDLE);
+	jtag_add_dr_scan(udi->tap, 1, &frame, TAP_IDLE);
+
+	int ret = jtag_execute_queue();
+	if (ret == ERROR_OK && in)
+		*in = buf_get_u32(rx, 9, width);
+
+	return ret;
+}
+
+static int sh_udi_tunnel_write_ir(struct sh_udi *udi, uint16_t out, uint32_t *in)
+{
+	return sh_udi_tunnel_scan(udi, SH_UDI_TUNNEL_TYPE_IR, SH_UDI_SDIR_LENGTH, out, in);
+}
+
+static int sh_udi_tunnel_shift_dr(struct sh_udi *udi, uint32_t out, uint32_t *in)
+{
+	return sh_udi_tunnel_scan(udi, SH_UDI_TUNNEL_TYPE_DR, SH_UDI_SDDR_LENGTH, out, in);
+}
+
+static int sh_udi_tunnel_read_sr(struct sh_udi *udi, uint8_t *sr_i)
+{
+	uint32_t sr;
+
+	int ret = sh_udi_tunnel_scan(udi, SH_UDI_TUNNEL_TYPE_DR, SH_UDI_SDSR_LENGTH, 0, &sr);
+	if (ret == ERROR_OK)
+		*sr_i = (uint8_t)sr;
+
+	return ret;
+}
+
+static int sh_udi_write_ir(struct sh_udi *udi, uint16_t out, uint32_t *in)
+{
+	if (udi->tunnel)
+		return sh_udi_tunnel_write_ir(udi, out, in);
+
+	return sh_udi_direct_write_ir(udi, out, in);
+}
+
+static int sh_udi_shift_dr(struct sh_udi *udi, uint32_t out, uint32_t *in)
+{
+	if (udi->tunnel)
+		return sh_udi_tunnel_shift_dr(udi, out, in);
+
+	return sh_udi_direct_shift_dr(udi, out, in);
+}
+
+static int sh_udi_read_sr(struct sh_udi *udi, uint8_t *sr_i)
+{
+	if (udi->tunnel)
+		return sh_udi_tunnel_read_sr(udi, sr_i);
+
+	return sh_udi_direct_read_sr(udi, sr_i);
 }
 
 static int sh_udi_poll_busy(struct sh_udi *udi)
@@ -139,7 +236,19 @@ int sh_udi_init(struct sh_udi *udi, struct jtag_tap *tap, uint32_t timeout_ms)
 		return ERROR_FAIL;
 
 	udi->tap = tap;
+	udi->tunnel = false;
 	udi->timeout_ms = timeout_ms;
+
+	return 0;
+}
+
+int sh_udi_set_tunnel(struct sh_udi *udi, bool enabled, uint32_t ir)
+{
+	if (!udi)
+		return ERROR_FAIL;
+
+	udi->tunnel = enabled;
+	udi->tunnel_ir = ir;
 
 	return 0;
 }

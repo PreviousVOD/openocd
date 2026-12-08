@@ -10,10 +10,14 @@
 struct sh_udi {
 	struct jtag_tap *tap;
 
+	bool tunnel;
+	uint32_t tunnel_ir;
+
 	uint32_t timeout_ms;
 };
 
 int sh_udi_init(struct sh_udi *udi, struct jtag_tap *tap, uint32_t timeout_ms);
+int sh_udi_set_tunnel(struct sh_udi *udi, bool enabled, uint32_t ir);
 int sh_udi_exchange_data(struct sh_udi *udi, uint32_t out, uint32_t *in);
 int sh_udi_exchange_data_nowait(struct sh_udi *udi, uint32_t out, uint32_t *in);
 int sh_udi_recover(struct sh_udi *udi);
