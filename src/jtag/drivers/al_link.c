@@ -291,6 +291,8 @@ struct adapter_driver al_link_adapter_driver = {
 	.name = "al_link",
 	.transport_ids = TRANSPORT_JTAG,
 	.transport_preferred_id = TRANSPORT_JTAG,
+	.init = al_link_usb_init,
+	.quit = al_link_usb_quit,
 	.reset = al_link_reset,
 	.jtag_ops = &al_link_interface,
 };
