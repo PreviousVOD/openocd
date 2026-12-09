@@ -2,3 +2,5 @@
 
 SUBDIRS = tcl_commands
 DIST_SUBDIRS = tcl_commands
+
+EXTRA_DIST = test-al-link-eg4s20.cfg
