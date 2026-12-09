@@ -74,7 +74,7 @@ static const struct gpio_map {
 	[ADAPTER_GPIO_IDX_USER0] = { "user0", ADAPTER_GPIO_DIRECTION_BIDIRECTIONAL, true, true, true },
 };
 
-static int adapter_config_khz(unsigned int khz);
+static int adapter_config_clock(enum adapter_clk_mode mode, unsigned int khz);
 
 bool is_adapter_initialized(void)
 {
@@ -155,7 +155,7 @@ int adapter_init(struct command_context *cmd_ctx)
 			DEFAULT_CLOCK_SPEED_KHZ);
 		LOG_WARNING("To remove this warnings and achieve reasonable communication speed with the target,"
 		    " set \"adapter speed\" or \"jtag_rclk\" in the init scripts.");
-		retval = adapter_config_khz(DEFAULT_CLOCK_SPEED_KHZ);
+		retval = adapter_config_clock(CLOCK_MODE_KHZ, DEFAULT_CLOCK_SPEED_KHZ);
 		if (retval != ERROR_OK)
 			return ERROR_JTAG_INIT_FAILED;
 	}
@@ -252,47 +252,41 @@ static int adapter_rclk_to_speed(unsigned int fallback_speed_khz, int *speed)
 	return retval;
 }
 
-static int adapter_set_speed(int speed)
+static int adapter_config_clock(enum adapter_clk_mode mode, unsigned int khz)
 {
-	/* this command can be called during CONFIG,
-	 * in which case adapter isn't initialized */
-	return is_adapter_initialized() ? adapter_driver->speed(speed) : ERROR_OK;
-}
-
-/** Attempt to configure the adapter for the specified kHz. */
-static int adapter_config_khz(unsigned int khz)
-{
-	LOG_DEBUG("handle adapter khz");
-	adapter_config.clock_mode = CLOCK_MODE_KHZ;
+	int previous_khz = adapter_config.speed_khz;
 	int speed = 0;
-	int retval = adapter_khz_to_speed(khz, &speed);
-	return (retval != ERROR_OK) ? retval : adapter_set_speed(speed);
+	int retval = mode == CLOCK_MODE_RCLK ? adapter_rclk_to_speed(khz, &speed) :
+		adapter_khz_to_speed(khz, &speed);
+	if (retval == ERROR_OK && is_adapter_initialized())
+		retval = adapter_driver->speed(speed);
+	if (retval != ERROR_OK) {
+		adapter_config.speed_khz = previous_khz;
+		return retval;
+	}
+
+	adapter_config.clock_mode = mode;
+	if (mode == CLOCK_MODE_RCLK)
+		adapter_config.rclk_fallback_speed_khz = khz;
+	return ERROR_OK;
 }
 
 int adapter_config_rclk(unsigned int fallback_speed_khz)
 {
-	LOG_DEBUG("handle adapter rclk");
-	adapter_config.clock_mode = CLOCK_MODE_RCLK;
-	adapter_config.rclk_fallback_speed_khz = fallback_speed_khz;
-	int speed = 0;
-	int retval = adapter_rclk_to_speed(fallback_speed_khz, &speed);
-	return (retval != ERROR_OK) ? retval : adapter_set_speed(speed);
+	return adapter_config_clock(CLOCK_MODE_RCLK, fallback_speed_khz);
 }
 
 int adapter_get_speed(int *speed)
 {
 	switch (adapter_config.clock_mode) {
 	case CLOCK_MODE_KHZ:
-		adapter_khz_to_speed(adapter_get_speed_khz(), speed);
-		break;
+		return adapter_khz_to_speed(adapter_get_speed_khz(), speed);
 	case CLOCK_MODE_RCLK:
-		adapter_rclk_to_speed(adapter_config.rclk_fallback_speed_khz, speed);
-		break;
+		return adapter_rclk_to_speed(adapter_config.rclk_fallback_speed_khz, speed);
 	default:
 		LOG_ERROR("BUG: unknown adapter clock mode");
 		return ERROR_FAIL;
 	}
-	return ERROR_OK;
 }
 
 int adapter_get_speed_readable(int *khz)
@@ -747,7 +741,7 @@ COMMAND_HANDLER(handle_adapter_speed_command)
 		unsigned int khz = 0;
 		COMMAND_PARSE_NUMBER(uint, CMD_ARGV[0], khz);
 
-		retval = adapter_config_khz(khz);
+		retval = adapter_config_clock(CLOCK_MODE_KHZ, khz);
 		if (retval != ERROR_OK)
 			return retval;
 	}

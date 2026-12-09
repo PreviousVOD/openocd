@@ -68,6 +68,9 @@ endif
 if DUMMY
 DRIVERFILES += %D%/dummy.c
 endif
+if AL_LINK
+DRIVERFILES += %D%/al_link.c %D%/al_link_usb.c
+endif
 if FTDI
 DRIVERFILES += %D%/ftdi.c %D%/mpsse.c
 endif
@@ -224,6 +227,7 @@ DRIVERFILES += %D%/xvc.c
 endif
 
 DRIVERHEADERS = \
+	%D%/al_link.h \
 	%D%/bitbang.h \
 	%D%/bitq.h \
 	%D%/libftdi_helper.h \

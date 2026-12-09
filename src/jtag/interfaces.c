@@ -38,6 +38,9 @@
 struct adapter_driver *adapter_drivers[] = {
 		// Keep in alphabetic order this list of drivers
 
+#if BUILD_AL_LINK == 1
+		&al_link_adapter_driver,
+#endif
 #if BUILD_AM335XGPIO == 1
 		&am335xgpio_adapter_driver,
 #endif

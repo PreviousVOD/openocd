@@ -495,6 +495,9 @@ debuggers to ARM Cortex based targets @url{http://www.keil.com/support/man/docs/
 
 @section USB Other
 @itemize @bullet
+@item @b{Anlogic AL-LINK v1}
+@* USB-JTAG cable supported by the @code{al_link} driver.
+
 @item @b{USBprog}
 @* Link: @url{http://shop.embedded-projects.net/} - which uses an Atmel MEGA32 and a UBN9604
 
@@ -2535,7 +2538,7 @@ If this is not set, the product name is not used during device selection.
 Specifies the @var{serial_string} of the adapter to use.
 If this command is not specified, serial strings are not checked.
 Only the following adapter drivers use the serial string from this command:
-arm-jtag-ew, cmsis_dap, esp_usb_jtag, ft232r, ftdi, hla (stlink, ti-icdi), jlink, kitprog, opendus,
+al_link, arm-jtag-ew, cmsis_dap, esp_usb_jtag, ft232r, ftdi, hla (stlink, ti-icdi), jlink, kitprog, opendus,
 openjtag, osbdm, presto, rlink, st-link, usb_blaster (ublast2), usbprog, vsllink, xds110.
 
 For jlink adapters, the @var{serial_string} is also compared
@@ -2547,6 +2550,20 @@ against the adapter's nickname.
 Each of the interface drivers listed here must be explicitly
 enabled when OpenOCD is configured, in order to be made
 available at run time.
+
+@deffn {Interface Driver} {al_link}
+The Anlogic AL-LINK v1 USB-JTAG cable has USB ID @code{0547:1002}.
+Build the driver with @option{--enable-al-link} and libusb-1.0.
+Load @file{interface/al_link.cfg} to select JTAG and start at 100 kHz.
+The cable resets the TAP through TMS and has no
+physical TRST or SRST outputs. Use @command{adapter usb location} to
+select among cables that have no USB serial number.
+
+@command{adapter speed} selects the highest supported clock rate at or
+below the request. The available rates in kHz are 90, 100, 200, 400,
+600, 1000, 2000, 3000 and 6000. The driver rejects adaptive clocking
+and rates below 90 kHz. @command{jtag_rclk} accepts a fixed-speed fallback.
+@end deffn
 
 @deffn {Interface Driver} {amt_jtagaccel}
 @b{Note: This adapter is deprecated and support will be removed in the next release!}

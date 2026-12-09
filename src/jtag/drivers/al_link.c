@@ -282,6 +282,49 @@ static int al_link_execute_queue(struct jtag_command *cmd_queue)
 	return al_link_flush(&batch);
 }
 
+/* V1 clock codes from openFPGALoader's anlogicCable.cpp, fastest first. */
+static const struct {
+	int khz;
+	uint8_t code;
+} al_link_speeds[] = {
+	{ 6000, 0x00 },
+	{ 3000, 0x04 },
+	{ 2000, 0x08 },
+	{ 1000, 0x14 },
+	{  600, 0x24 },
+	{  400, 0x38 },
+	{  200, 0x70 },
+	{  100, 0xe8 },
+	{   90, 0xff },
+};
+
+static int al_link_khz(int khz, int *speed)
+{
+	if (khz == 0) {
+		LOG_DEBUG("AL-LINK v1 does not support adaptive clocking");
+		return ERROR_JTAG_NOT_IMPLEMENTED;
+	}
+	for (unsigned int i = 0; i < ARRAY_SIZE(al_link_speeds); i++) {
+		if (khz >= al_link_speeds[i].khz) {
+			*speed = al_link_speeds[i].code;
+			return ERROR_OK;
+		}
+	}
+	LOG_ERROR("AL-LINK v1 requires a JTAG clock of at least 90 kHz");
+	return ERROR_COMMAND_ARGUMENT_INVALID;
+}
+
+static int al_link_speed_div(int speed, int *khz)
+{
+	for (unsigned int i = 0; i < ARRAY_SIZE(al_link_speeds); i++) {
+		if (speed == al_link_speeds[i].code) {
+			*khz = al_link_speeds[i].khz;
+			return ERROR_OK;
+		}
+	}
+	return ERROR_COMMAND_ARGUMENT_INVALID;
+}
+
 static struct jtag_interface al_link_interface = {
 	.supported = DEBUG_CAP_TMS_SEQ,
 	.execute_queue = al_link_execute_queue,
@@ -294,5 +337,8 @@ struct adapter_driver al_link_adapter_driver = {
 	.init = al_link_usb_init,
 	.quit = al_link_usb_quit,
 	.reset = al_link_reset,
+	.speed = al_link_usb_set_speed,
+	.khz = al_link_khz,
+	.speed_div = al_link_speed_div,
 	.jtag_ops = &al_link_interface,
 };

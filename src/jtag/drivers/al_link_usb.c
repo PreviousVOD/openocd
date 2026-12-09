@@ -15,7 +15,6 @@
 #define AL_LINK_EP_DATA_OUT     0x06
 #define AL_LINK_EP_DATA_IN      0x82
 #define AL_LINK_DIRECT_MODE     0x01
-#define AL_LINK_SPEED_100_KHZ   0xe8
 
 static struct libusb_device_handle *al_link_handle;
 
@@ -55,8 +54,10 @@ static int al_link_bulk_transfer(uint8_t ep, uint8_t *data, int length)
 	return retval == ERROR_OK ? ERROR_JTAG_DEVICE_ERROR : retval;
 }
 
-int al_link_usb_set_speed(uint8_t speed_code)
+int al_link_usb_set_speed(int speed_code)
 {
+	if (speed_code < 0 || speed_code > UINT8_MAX)
+		return ERROR_COMMAND_ARGUMENT_INVALID;
 	uint8_t command[] = { AL_LINK_DIRECT_MODE, speed_code };
 	return al_link_bulk_transfer(AL_LINK_EP_CONFIG, command, sizeof(command));
 }
@@ -94,7 +95,7 @@ int al_link_usb_init(void)
 	}
 
 	al_link_handle = dev;
-	return al_link_usb_set_speed(AL_LINK_SPEED_100_KHZ);
+	return ERROR_OK;
 
 close:
 	jtag_libusb_close(dev);
